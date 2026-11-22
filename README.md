@@ -294,10 +294,10 @@ steps can be reproduced exactly and which cannot.
 5. **Retrieve candidate related claims** *(deterministic)* — for each claim,
    `find_similar_claims()` returns the 8 nearest vectors; only pairs whose cosine
    distance is `≤ CONTRADICTION_MAX_DISTANCE` reach the judge, and same-paper /
-   same-claim pairs are skipped. Measured on the current 2,389-claim index with
-   `eval/measure_gate.py`: the previous `0.95` threshold let **100 %** of the
-   11,602 retrieved pairs through (it was inert), whereas `0.35` passes
-   **42.6 %** — 57.4 % fewer LLM judgements — while 80 % of claims still keep at
+   same-claim pairs are skipped. Measured on the frozen 52-paper / 2,451-claim
+   index with `eval/measure_gate.py`: the previous `0.95` threshold let **100 %**
+   of the 11,891 retrieved pairs through (it was inert), whereas `0.35` passes
+   **42.4 %** — 57.6 % fewer LLM judgements — while 80 % of claims still keep at
    least one candidate.
 6. **Assess potential relationships** *(LLM-assisted, guarded)* — the candidate
    pair is sent to an LLM that returns `CONTRADICTS`, `SUPPORTS`, or `UNRELATED`
@@ -359,7 +359,7 @@ logs.
 
 ### Screenshots
 
-Captured from the Cobalt Grid build against the live 48-paper corpus:
+Captured from the Cobalt Grid build against the live 52-paper corpus:
 
 | Research report | Knowledge graph |
 | :---: | :---: |
@@ -973,13 +973,13 @@ so they cannot be regenerated — and are kept for history only.
 The two halves of contradiction detection need two different measurements:
 
 - **Candidate retrieval is deterministic and measured.** `eval/measure_gate.py`
-  (offline: no LLM, no writes) replays the production top-8 search over all 2,389
-  claims and reports, for a range of gate values, how many of the 11,602 unique
+  (offline: no LLM, no writes) replays the production top-8 search over all 2,451
+  claims and reports, for a range of gate values, how many of the 11,891 unique
   neighbour pairs would reach the judge. The previous value (`0.95`) passed
   **100 %** of them — the gate was inert; the current
-  `CONTRADICTION_MAX_DISTANCE=0.35` passes **42.6 %** (57.4 % fewer judge calls)
+  `CONTRADICTION_MAX_DISTANCE=0.35` passes **42.4 %** (57.6 % fewer judge calls)
   while 80 % of claims still keep at least one candidate. Pair distances: min
-  0.000, p50 0.379, p90 0.538, p99 0.652, max 0.769.
+  0.000, p50 0.380, p90 0.540, p99 0.647, max 0.769.
 - **The LLM judge has a pre-registered four-variant pilot.** On the 224-row
   audit, A stopped 208/220 verified false positives and kept 3/4 confirmed
   contradictions; B 219/220 and 0/4; C 220/220 and 1/4; D 220/220 and 0/4. On the

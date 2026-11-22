@@ -410,6 +410,25 @@ def price_checked_dates(path: Path | None = None) -> list[tuple[str, str, str, s
     ]
 
 
+def price_rows_summary(
+    path: Path | None = None,
+) -> list[tuple[str, str, int, str, str]]:
+    """(provider, model, tier, checked_date, source) for every seeded price row."""
+    init_db(path)
+    conn = _connect(path)
+    try:
+        rows = conn.execute(
+            "SELECT provider, model, tier, checked_date, source FROM price_table "
+            "ORDER BY provider, model, tier"
+        ).fetchall()
+    finally:
+        conn.close()
+    return [
+        (r["provider"], r["model"], int(r["tier"]), r["checked_date"], r["source"])
+        for r in rows
+    ]
+
+
 # ── Recording ────────────────────────────────────────────────────────────────
 
 def _normalise_usage(usage: dict | None) -> tuple[int, int, int]:

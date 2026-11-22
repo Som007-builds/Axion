@@ -54,14 +54,14 @@ def _int(value: float | None) -> str:
 def _header(title: str, run_id: str) -> None:
     print()
     print("=" * 78)
-    print(f"AXION cost report — {title}")
+    print(f"AXION cost report - {title}")
     print(f"run_id : {run_id}")
     print(f"corpus : {ledger.CORPUS_LINE}   (frozen V1 baseline, restore-verified)")
     print("basis  : list price, per the verified price table")
     print("-" * 78)
     print("price table (checked dates):")
-    for provider, model, checked, source in ledger.price_checked_dates():
-        print(f"  {provider:<7} {model:<22} checked {checked}")
+    for provider, model, tier, checked, source in ledger.price_rows_summary():
+        print(f"  {provider:<7} {model:<22} tier {tier}  checked {checked}")
         print(f"          source: {source}")
     print("=" * 78)
 
@@ -80,7 +80,7 @@ def _footer(run_id: str, totals: dict) -> None:
         f"{_int(totals.get('escalated'))} escalation(s)"
     )
     if totals.get("unpriced"):
-        print("  !! unpriced calls exist — their cost is NOT included above.")
+        print("  !! unpriced calls exist - their cost is NOT included above.")
     print(f"run_id  : {run_id}   (every figure above belongs to this run)")
     print("coverage: router only (llm.call_llm). Declared exclusions:")
     for exclusion in ledger.COVERAGE_EXCLUSIONS:
@@ -226,7 +226,7 @@ def cmd_escalations(run_id: str | None) -> int:
         return 1
 
     print("e = share of calls in the stage whose parent_call_id is non-null")
-    print("    (the call was caused by an earlier failed attempt — e.g. Groq")
+    print("    (the call was caused by an earlier failed attempt - e.g. Groq")
     print("     failing over to Gemini).")
     print("-" * 78)
     print(f"{'stage':<24}{'calls':>7}{'escalated':>11}{'e':>9}")
@@ -253,7 +253,7 @@ def cmd_runs(_: str | None) -> int:
     if not runs:
         print("No runs in the ledger yet.")
         return 1
-    print("\nAXION cost ledger — recorded runs")
+    print("\nAXION cost ledger - recorded runs")
     print(f"corpus : {ledger.CORPUS_LINE}")
     print("-" * 78)
     for run in runs:

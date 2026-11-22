@@ -1,0 +1,437 @@
+{
+  "generated_at": "2026-11-22T14:17:46+00:00",
+  "task": "C1 falsification Day 2 prep — local proposition clusters",
+  "corpus": {
+    "source": "neo4j (read-only): bolt://localhost:7887",
+    "papers": 52,
+    "claims": 2451,
+    "expected_papers": 52,
+    "expected_claims": 2451,
+    "matches_frozen_baseline": true
+  },
+  "coverage": {
+    "claims_total": 2451,
+    "clusterable_subject_and_metric": 55,
+    "clusterable_share": 0.02244,
+    "has_subject": 157,
+    "has_metric": 105,
+    "missing_subject_only": 50,
+    "missing_metric_only": 102,
+    "missing_subject_and_metric": 2244,
+    "missing_any": 2396,
+    "structured_field_population": {
+      "subject": {
+        "raw_nonempty": 157,
+        "normalised_nonempty": 157
+      },
+      "predicate": {
+        "raw_nonempty": 166,
+        "normalised_nonempty": null
+      },
+      "metric": {
+        "raw_nonempty": 105,
+        "normalised_nonempty": 105
+      },
+      "direction": {
+        "raw_nonempty": 289,
+        "normalised_nonempty": null
+      },
+      "object_val": {
+        "raw_nonempty": 159,
+        "normalised_nonempty": null
+      },
+      "conditions": {
+        "raw_nonempty": 289,
+        "normalised_nonempty": null
+      },
+      "evidence_span": {
+        "raw_nonempty": 206,
+        "normalised_nonempty": null
+      }
+    }
+  },
+  "normalisation": {
+    "policy": "NFKC + lowercase; unify dash/underscore/slash variants; strip unit tails ((%), [percent], 'in ms'), stray punctuation and a leading article; collapse whitespace. No stemming, no synonym expansion, no LLM.",
+    "polarity_source": "claim `direction` field via an explicit word list; anything unmatched is 'unknown' (not coerced).",
+    "polarity_word_lists": {
+      "increase": [
+        "gain",
+        "gains",
+        "grows",
+        "growth",
+        "higher",
+        "improve",
+        "improved",
+        "improvement",
+        "improves",
+        "increase",
+        "increased",
+        "increases",
+        "increasing",
+        "outperform",
+        "outperformed",
+        "outperforms",
+        "positive",
+        "rise",
+        "rises",
+        "up"
+      ],
+      "decrease": [
+        "decrease",
+        "decreased",
+        "decreases",
+        "decreasing",
+        "degrade",
+        "degraded",
+        "degrades",
+        "down",
+        "drop",
+        "drops",
+        "falls",
+        "lower",
+        "negative",
+        "reduce",
+        "reduced",
+        "reduces",
+        "reduction",
+        "underperform",
+        "underperforms",
+        "worse",
+        "worsened",
+        "worsens"
+      ],
+      "no_effect": [
+        "equal",
+        "flat",
+        "neutral",
+        "no change",
+        "no effect",
+        "no_change",
+        "no_effect",
+        "no_impact",
+        "none",
+        "same",
+        "stable",
+        "unchanged"
+      ]
+    },
+    "value_rule": "claimed magnitude = numeric `object_val` if present, else the first non-year number in the claim text; two magnitudes that differ by > 10% relative count as non-overlapping (the corpus has no explicit interval field). CAVEAT: a number in a claim may be a condition parameter (pool size, batch size, year) rather than a result magnitude, so this rule over-flags on purpose — every value flag is a review candidate, never an asserted contradiction."
+  },
+  "clusters": {
+    "clusters_total": 49,
+    "cluster_size_histogram": {
+      "1": 46,
+      "2": 2,
+      "3-5": 1,
+      "6+": 0
+    },
+    "singletons": 46,
+    "singleton_rate": 0.938776,
+    "multi_claim_clusters": 3,
+    "multi_claim_clusters_spanning_multiple_papers": 0,
+    "claims_in_multi_claim_clusters": 9,
+    "pct_claims_in_multi_claim_clusters_of_all": 0.003672,
+    "pct_claims_in_multi_claim_clusters_of_clusterable": 0.163636,
+    "dispute_candidates": 2,
+    "dispute_candidate_claims": 7,
+    "dispute_share_of_all_claims": 0.002856,
+    "dispute_share_of_clusterable": 0.127273,
+    "settled_clusters": 47,
+    "largest_cluster_size": 5,
+    "exact_groups_before_merges": 49,
+    "distinct_normalised_subjects": 37,
+    "distinct_normalised_metrics": 38,
+    "sanity_note": "Most claims are singletons: only 0.37% of the 2,451 claims sit in a multi-claim proposition cluster (93.9% of clusters are size 1). That is evidence about C1's ceiling on this corpus, not a failure of this task."
+  },
+  "merges": {
+    "enabled": true,
+    "model": "all-MiniLM-L6-v2",
+    "offline_note": "loaded offline from the local HF cache (local_files_only=True, HF_HUB_OFFLINE=1)",
+    "threshold": 0.9,
+    "count": 0,
+    "pairs_compared": 67,
+    "max_observed_similarity": 0.723868,
+    "subjects_with_multiple_metric_labels": 2,
+    "metric_labels_embedded": 30,
+    "similarity_range": null,
+    "pairs": [],
+    "subject_label_variants_NOT_merged": {
+      "applied": false,
+      "pairs_compared": 26,
+      "above_threshold": 1,
+      "max_observed_similarity": 0.917388,
+      "examples": [
+        {
+          "metric_norm": "accuracy",
+          "subject_a": "os shepherd 9b and 35b",
+          "subject_b": "os shepherd 9b and 35b models",
+          "cosine_similarity": 0.917388,
+          "applied": false
+        }
+      ]
+    }
+  },
+  "disputes": {
+    "clusters": 2,
+    "claims": 7,
+    "share_of_all_claims": 0.002856,
+    "share_of_clusterable": 0.127273,
+    "by_reason": {
+      "value_conflict": 2
+    }
+  },
+  "top10_clusters": [
+    {
+      "cluster_id": "C1-0001",
+      "subject": "PKTP method",
+      "subject_norm": "pktp method",
+      "metric": "gain in pass@k",
+      "metric_norm": "gain in pass k",
+      "size": 5,
+      "papers": 1,
+      "polarity_split": {
+        "increase": 5,
+        "decrease": 0,
+        "no_effect": 0,
+        "unknown": 0
+      },
+      "dispute_candidate": true,
+      "dispute_reasons": [
+        "value_conflict:10_pairs"
+      ],
+      "merged_from_metrics": []
+    },
+    {
+      "cluster_id": "C1-0002",
+      "subject": "PhiZero",
+      "subject_norm": "phizero",
+      "metric": "performance",
+      "metric_norm": "performance",
+      "size": 2,
+      "papers": 1,
+      "polarity_split": {
+        "increase": 2,
+        "decrease": 0,
+        "no_effect": 0,
+        "unknown": 0
+      },
+      "dispute_candidate": false,
+      "dispute_reasons": [],
+      "merged_from_metrics": []
+    },
+    {
+      "cluster_id": "C1-0003",
+      "subject": "ReToken",
+      "subject_norm": "retoken",
+      "metric": "recall@1 (%)",
+      "metric_norm": "recall 1",
+      "size": 2,
+      "papers": 1,
+      "polarity_split": {
+        "increase": 2,
+        "decrease": 0,
+        "no_effect": 0,
+        "unknown": 0
+      },
+      "dispute_candidate": true,
+      "dispute_reasons": [
+        "value_conflict:1_pairs"
+      ],
+      "merged_from_metrics": []
+    },
+    {
+      "cluster_id": "C1-0004",
+      "subject": "10K-hour unlabeled video dataset",
+      "subject_norm": "10k hour unlabeled video dataset",
+      "metric": "hours of video",
+      "metric_norm": "hours of video",
+      "size": 1,
+      "papers": 1,
+      "polarity_split": {
+        "increase": 1,
+        "decrease": 0,
+        "no_effect": 0,
+        "unknown": 0
+      },
+      "dispute_candidate": false,
+      "dispute_reasons": [],
+      "merged_from_metrics": []
+    },
+    {
+      "cluster_id": "C1-0005",
+      "subject": "action-conditioned robotics world model",
+      "subject_norm": "action conditioned robotics world model",
+      "metric": "accuracy",
+      "metric_norm": "accuracy",
+      "size": 1,
+      "papers": 1,
+      "polarity_split": {
+        "increase": 1,
+        "decrease": 0,
+        "no_effect": 0,
+        "unknown": 0
+      },
+      "dispute_candidate": false,
+      "dispute_reasons": [],
+      "merged_from_metrics": []
+    },
+    {
+      "cluster_id": "C1-0006",
+      "subject": "Assisted statements that are false",
+      "subject_norm": "assisted statements that are false",
+      "metric": "adoption rate",
+      "metric_norm": "adoption rate",
+      "size": 1,
+      "papers": 1,
+      "polarity_split": {
+        "increase": 0,
+        "decrease": 0,
+        "no_effect": 1,
+        "unknown": 0
+      },
+      "dispute_candidate": false,
+      "dispute_reasons": [],
+      "merged_from_metrics": []
+    },
+    {
+      "cluster_id": "C1-0007",
+      "subject": "Attention Retrieval",
+      "subject_norm": "attention retrieval",
+      "metric": "recall@1 (%)",
+      "metric_norm": "recall 1",
+      "size": 1,
+      "papers": 1,
+      "polarity_split": {
+        "increase": 0,
+        "decrease": 1,
+        "no_effect": 0,
+        "unknown": 0
+      },
+      "dispute_candidate": false,
+      "dispute_reasons": [],
+      "merged_from_metrics": []
+    },
+    {
+      "cluster_id": "C1-0008",
+      "subject": "Chat transcript turns",
+      "subject_norm": "chat transcript turns",
+      "metric": "percentage of turns",
+      "metric_norm": "percentage of turns",
+      "size": 1,
+      "papers": 1,
+      "polarity_split": {
+        "increase": 0,
+        "decrease": 0,
+        "no_effect": 1,
+        "unknown": 0
+      },
+      "dispute_candidate": false,
+      "dispute_reasons": [],
+      "merged_from_metrics": []
+    },
+    {
+      "cluster_id": "C1-0009",
+      "subject": "Chimera",
+      "subject_norm": "chimera",
+      "metric": "degradation in FID",
+      "metric_norm": "degradation in fid",
+      "size": 1,
+      "papers": 1,
+      "polarity_split": {
+        "increase": 0,
+        "decrease": 1,
+        "no_effect": 0,
+        "unknown": 0
+      },
+      "dispute_candidate": false,
+      "dispute_reasons": [],
+      "merged_from_metrics": []
+    },
+    {
+      "cluster_id": "C1-0010",
+      "subject": "complete Chimera system",
+      "subject_norm": "complete chimera system",
+      "metric": "compute efficiency",
+      "metric_norm": "compute efficiency",
+      "size": 1,
+      "papers": 1,
+      "polarity_split": {
+        "increase": 1,
+        "decrease": 0,
+        "no_effect": 0,
+        "unknown": 0
+      },
+      "dispute_candidate": false,
+      "dispute_reasons": [],
+      "merged_from_metrics": []
+    }
+  ],
+  "audit_sample": {
+    "file": "reports\\c1-day2-audit-sample.md",
+    "seed": 20261122,
+    "requested": 60,
+    "returned": 3,
+    "complete": false,
+    "unfilled": 57,
+    "dispute_candidates_sampled": 2,
+    "settled_multi_sampled": 1,
+    "settled_singletons_sampled": 0,
+    "singletons_allowed": false,
+    "dispute_candidates_available": 2,
+    "settled_multi_available": 1,
+    "selection_order": "1) ALL dispute candidates, size-descending by (size, cluster_id), capped at dispute_cap via random.Random(seed).sample; 2) settled multi-claim clusters by seeded sample. Singletons are excluded by default because a one-claim cluster cannot be impure and would inflate the audited purity figure; pass --fill-with-singletons to pad anyway (the padding is then recorded and marked in the file).",
+    "cluster_ids": [
+      "C1-0001",
+      "C1-0003",
+      "C1-0002"
+    ]
+  },
+  "purity_audit": {
+    "owner": "Soham",
+    "definition": "A cluster is PURE if every member claim is about the same proposition (same subject, same metric, comparable conditions).",
+    "labels": [
+      "pure",
+      "impure",
+      "borderline"
+    ],
+    "kill_rule": "purity < 80% on the human audit kills C1",
+    "labelled_by_this_script": false
+  },
+  "llm_calls": {
+    "proof_run_id": "v2step1-full-20261122",
+    "before": {
+      "label": "before",
+      "table": "llm_calls",
+      "available": true,
+      "db": "data\\db\\llm_cost.db",
+      "run_id": "v2step1-full-20261122",
+      "rows_for_run_id": 145,
+      "rows_total": 195,
+      "max_id": 195
+    },
+    "after": {
+      "label": "after",
+      "table": "llm_calls",
+      "available": true,
+      "db": "data\\db\\llm_cost.db",
+      "run_id": "v2step1-full-20261122",
+      "rows_for_run_id": 145,
+      "rows_total": 195,
+      "max_id": 195
+    },
+    "identical": true,
+    "llm_calls_made_by_this_task": 0
+  },
+  "llm_free_proof": {
+    "guard_modules": [
+      "llm",
+      "agents",
+      "groq",
+      "anthropic",
+      "google.generativeai",
+      "google.generativeai_v1",
+      "openai"
+    ],
+    "provider_modules_in_process": []
+  }
+}

@@ -1,0 +1,708 @@
+{
+  "generated_at": "2026-11-22T14:42:22+00:00",
+  "task": "C1 falsification Day 2b — text-similarity proposition clusters",
+  "amendment_record": "Day 2's clustering key (normalised subject+metric) failed its precondition on the frozen corpus — 55/2,451 claims (2.24%) carry both fields; 3 multi-claim clusters; audit impossible. Soham authorised on 2026-11-22 changing the key to claim-text embedding similarity. Day 2's numbers are NOT revised or hidden by this task.",
+  "corpus": {
+    "chroma_collection": "claims",
+    "chroma_claims": 2451,
+    "papers_with_claims": 50,
+    "expected_papers": 52,
+    "expected_claims": 2451,
+    "matches_frozen_baseline": true,
+    "neo4j": {
+      "papers": 52,
+      "claims": 2451,
+      "relationships_all_types": 2900,
+      "contradicts_relationships": 224,
+      "gaps": 18
+    },
+    "papers_without_claims": [
+      {
+        "arxiv_id": "2203.11171",
+        "title": "Self-Consistency Improves Chain of Thought Reasoning in Language Models",
+        "year": 2022
+      },
+      {
+        "arxiv_id": "2605.23818v1",
+        "title": "An extremely bright slow-rising afterglow from an off-axis jet in GRB 260310A",
+        "year": 2026
+      }
+    ],
+    "papers_without_claims_note": "The graph has 52 Paper nodes; 2 of them carry no claims, so the claim-text graph can only span the other 50. Baseline figures (52 papers / 2,451 claims) are unchanged.",
+    "expected_relationships_all_types": 2900,
+    "expected_gaps": 18,
+    "chroma_to_neo4j_join": {
+      "chroma_ids": 2451,
+      "resolved_by_element_id": 2197,
+      "resolved_by_legacy_int": 254,
+      "unresolved": 0,
+      "chroma_text_vs_neo4j_text_mismatches": 0,
+      "chroma_vs_neo4j_paper_id_mismatches": 0
+    },
+    "claims_with_stored_direction": 289,
+    "duplicate_text_diagnostics": {
+      "distinct_claim_texts": 2403,
+      "duplicate_text_groups": 40,
+      "claims_in_duplicate_text_groups": 88,
+      "embedding_norms": {
+        "min": 1.0,
+        "max": 1.0,
+        "all_unit_norm": true
+      },
+      "why": "identical claim texts give identical embeddings, so the top-8 search hits exact distance ties and may return a different subset of the tied neighbours in a different process; the gate-passing set is unaffected because ties sit far inside the gate"
+    }
+  },
+  "graph": {
+    "method": "production retrieval replay (eval/measure_gate.py path): top-8 neighbours per claim over the stored claim embeddings, batch 256, pairs choice-deduplicated, keep the smallest distance per pair",
+    "neighbours": 8,
+    "batch": 256,
+    "gate": 0.35,
+    "distance_space": {
+      "space_declared": "(not recorded in collection metadata)",
+      "chosen": "cosine",
+      "verified": true,
+      "pairs_checked": 60,
+      "sampling": "stratified across the distance distribution",
+      "max_abs_deviation": {
+        "cosine": 7.2e-07,
+        "l2": 0.50000006,
+        "l2_squared": 0.6237523
+      },
+      "max_abs_deviation_cosine": 7.2e-07,
+      "max_abs_deviation_l2": 0.50000006
+    },
+    "unique_pairs": 11891,
+    "passing_pairs": 5044,
+    "passing_share": 0.424186,
+    "cross_paper_passing_pairs": 138,
+    "same_paper_passing_pairs": 4906,
+    "distance_stats": {
+      "min": 0.0,
+      "p50": 0.379972,
+      "p90": 0.539498,
+      "p99": 0.64662,
+      "max": 0.768613
+    },
+    "gate_table": [
+      {
+        "gate": 0.95,
+        "pairs_judged": 11891,
+        "share_of_candidate_pairs": 1.0
+      },
+      {
+        "gate": 0.5,
+        "pairs_judged": 9702,
+        "share_of_candidate_pairs": 0.815911
+      },
+      {
+        "gate": 0.4,
+        "pairs_judged": 6557,
+        "share_of_candidate_pairs": 0.551425
+      },
+      {
+        "gate": 0.35,
+        "pairs_judged": 5044,
+        "share_of_candidate_pairs": 0.424186
+      },
+      {
+        "gate": 0.3,
+        "pairs_judged": 3612,
+        "share_of_candidate_pairs": 0.303759
+      },
+      {
+        "gate": 0.25,
+        "pairs_judged": 2336,
+        "share_of_candidate_pairs": 0.196451
+      },
+      {
+        "gate": 0.2,
+        "pairs_judged": 1478,
+        "share_of_candidate_pairs": 0.124296
+      }
+    ],
+    "reference": {
+      "unique_pairs": 11891,
+      "passing_at_gate": 5044,
+      "cross_paper_passing": 138,
+      "source": "README/OPERATIONS re-measure (eval/measure_gate.py) + the brief's earlier cross-paper count"
+    },
+    "replay_stability": {
+      "checked": true,
+      "run1_unique_pairs": 11891,
+      "run2_unique_pairs": 11891,
+      "run1_passing": 5044,
+      "run2_passing": 5044,
+      "unique_pairs_symmetric_difference": 0,
+      "passing_pairs_symmetric_difference": 0,
+      "passing_set_identical": true,
+      "note": "top-8 retrieval breaks exact distance ties arbitrarily, so the candidate-pair count can differ by a few pairs between runs; what matters is whether the gate-passing set is identical"
+    },
+    "unique_pairs_note": "not byte-stable across processes: six runs of this exact code while developing Day 2b produced 11,891-11,893 unique pairs (delta 0 to +2 vs the 11,891 reference), while the gate-passing set stayed identical at 5,044 and cross-paper at 138 in every run. Cause: 40 groups of duplicate claim texts (88 claims) have identical embeddings, so the top-8 search meets exact distance ties and returns an arbitrary subset of the tied neighbours; those pairs sit far inside the gate, so clustering is unaffected.",
+    "deltas_vs_reference": {
+      "unique_pairs": 0,
+      "passing_pairs": 0,
+      "cross_paper_pairs": 0
+    }
+  },
+  "views": {
+    "all_clusters": {
+      "clusters_total": 674,
+      "size_histogram": {
+        "1": 484,
+        "2": 83,
+        "3-5": 56,
+        "6-10": 22,
+        "11-30": 20,
+        "31+": 9
+      },
+      "singletons": 484,
+      "singleton_rate": 0.718101,
+      "claims_in_singletons": 484,
+      "multi_claim_clusters": 190,
+      "claims_in_multi_claim_clusters": 1967,
+      "multi_claim_claims_share_of_corpus": 0.80253,
+      "cross_paper_multi_claim_clusters": 18,
+      "claims_in_cross_paper_clusters": 892,
+      "cross_paper_claims_share_of_corpus": 0.363933,
+      "same_paper_multi_claim_clusters": 172,
+      "claims_in_same_paper_clusters": 1075,
+      "largest_cluster_size": 385,
+      "clusters_exceeding_gate_internally": 90,
+      "clusters_exceeding_gate_internally_share": 0.473684,
+      "gate_used": 0.35
+    },
+    "cross_paper_only": {
+      "clusters_total": 18,
+      "size_histogram": {
+        "1": 0,
+        "2": 3,
+        "3-5": 5,
+        "6-10": 2,
+        "11-30": 4,
+        "31+": 4
+      },
+      "singletons": 0,
+      "singleton_rate": 0.0,
+      "claims_in_singletons": 0,
+      "multi_claim_clusters": 18,
+      "claims_in_multi_claim_clusters": 892,
+      "multi_claim_claims_share_of_corpus": 0.363933,
+      "cross_paper_multi_claim_clusters": 18,
+      "claims_in_cross_paper_clusters": 892,
+      "cross_paper_claims_share_of_corpus": 0.363933,
+      "same_paper_multi_claim_clusters": 0,
+      "claims_in_same_paper_clusters": 0,
+      "largest_cluster_size": 385,
+      "clusters_exceeding_gate_internally": 15,
+      "clusters_exceeding_gate_internally_share": 0.833333,
+      "gate_used": 0.35,
+      "note": "cross-paper view: only clusters whose members come from ≥ 2 papers, so size is ≥ 2 and the singleton count is zero by construction. The all-clusters view above is where singletons live.",
+      "claims_with_a_cross_paper_edge": 148
+    }
+  },
+  "chaining": {
+    "weakest_link_definition": "maximum pairwise distance between any two member claims, computed in the index's own distance space",
+    "exact_up_to_size": 30,
+    "large_cluster_method": "max in-cluster edge distance as a lower bound + up to 3000 seeded random member pairs, labelled sampled",
+    "summary_all_multi_claim": {
+      "n": 190,
+      "min": 0.0,
+      "p50": 0.342392,
+      "max": 1.096004,
+      "exact": 181,
+      "sampled": 9
+    },
+    "summary_cross_paper": {
+      "n": 18,
+      "min": 0.288427,
+      "p50": 0.710394,
+      "max": 1.058585,
+      "exact": 14,
+      "sampled": 4
+    }
+  },
+  "top10_cross_paper_clusters": [
+    {
+      "cluster_id": "T-0001",
+      "size": 385,
+      "papers": 15,
+      "paper_ids": [
+        "2201.11903",
+        "2205.01068",
+        "2205.10625",
+        "2207.05221",
+        "2210.11610",
+        "2605.23878v1",
+        "2605.23901v1",
+        "2605.23903v1",
+        "2605.26081v1",
+        "2605.26087v1",
+        "2605.26100v1",
+        "2605.26102v1",
+        "...(+3 more)"
+      ],
+      "cross_paper": true,
+      "edge_count": 1269,
+      "max_edge_distance": 0.349917,
+      "weakest_link_distance": 1.058585,
+      "weakest_link_lower_bound": 0.349917,
+      "weakest_link_method": "sampled",
+      "weakest_link_sampled_estimate": 1.058585,
+      "exceeds_gate": true,
+      "polarity": {
+        "members_with_stored_direction": 2,
+        "members_direction_not_stored": 383,
+        "stored_direction_split": {
+          "increase": 1,
+          "decrease": 0,
+          "no_effect": 0,
+          "unknown": 1
+        },
+        "distinct_known_polarities": 1
+      }
+    },
+    {
+      "cluster_id": "T-0002",
+      "size": 238,
+      "papers": 3,
+      "paper_ids": [
+        "2605.23899v1",
+        "2605.23904v1",
+        "2605.26087v1"
+      ],
+      "cross_paper": true,
+      "edge_count": 988,
+      "max_edge_distance": 0.349257,
+      "weakest_link_distance": 0.967255,
+      "weakest_link_lower_bound": 0.349257,
+      "weakest_link_method": "sampled",
+      "weakest_link_sampled_estimate": 0.967255,
+      "exceeds_gate": true,
+      "polarity": {
+        "members_with_stored_direction": 0,
+        "members_direction_not_stored": 238,
+        "stored_direction_split": null,
+        "distinct_known_polarities": null
+      }
+    },
+    {
+      "cluster_id": "T-0004",
+      "size": 88,
+      "papers": 5,
+      "paper_ids": [
+        "2605.23903v1",
+        "2605.26087v1",
+        "2605.26106v1",
+        "2605.26111v1",
+        "2605.26112v1"
+      ],
+      "cross_paper": true,
+      "edge_count": 258,
+      "max_edge_distance": 0.349287,
+      "weakest_link_distance": 1.055879,
+      "weakest_link_lower_bound": 0.349287,
+      "weakest_link_method": "sampled",
+      "weakest_link_sampled_estimate": 1.055879,
+      "exceeds_gate": true,
+      "polarity": {
+        "members_with_stored_direction": 0,
+        "members_direction_not_stored": 88,
+        "stored_direction_split": null,
+        "distinct_known_polarities": null
+      }
+    },
+    {
+      "cluster_id": "T-0005",
+      "size": 82,
+      "papers": 2,
+      "paper_ids": [
+        "2605.23878v1",
+        "2605.23903v1"
+      ],
+      "cross_paper": true,
+      "edge_count": 284,
+      "max_edge_distance": 0.34991,
+      "weakest_link_distance": 0.949024,
+      "weakest_link_lower_bound": 0.34991,
+      "weakest_link_method": "sampled",
+      "weakest_link_sampled_estimate": 0.949024,
+      "exceeds_gate": true,
+      "polarity": {
+        "members_with_stored_direction": 0,
+        "members_direction_not_stored": 82,
+        "stored_direction_split": null,
+        "distinct_known_polarities": null
+      }
+    },
+    {
+      "cluster_id": "T-0014",
+      "size": 19,
+      "papers": 2,
+      "paper_ids": [
+        "2112.00114",
+        "2605.26099v1"
+      ],
+      "cross_paper": true,
+      "edge_count": 53,
+      "max_edge_distance": 0.349262,
+      "weakest_link_distance": 0.808337,
+      "weakest_link_lower_bound": 0.808337,
+      "weakest_link_method": "exact",
+      "weakest_link_sampled_estimate": null,
+      "exceeds_gate": true,
+      "polarity": {
+        "members_with_stored_direction": 0,
+        "members_direction_not_stored": 19,
+        "stored_direction_split": null,
+        "distinct_known_polarities": null
+      }
+    },
+    {
+      "cluster_id": "T-0020",
+      "size": 13,
+      "papers": 5,
+      "paper_ids": [
+        "2210.11610",
+        "2605.23901v1",
+        "2605.26087v1",
+        "2605.26099v1",
+        "2605.26100v1"
+      ],
+      "cross_paper": true,
+      "edge_count": 15,
+      "max_edge_distance": 0.348076,
+      "weakest_link_distance": 0.965869,
+      "weakest_link_lower_bound": 0.965869,
+      "weakest_link_method": "exact",
+      "weakest_link_sampled_estimate": null,
+      "exceeds_gate": true,
+      "polarity": {
+        "members_with_stored_direction": 0,
+        "members_direction_not_stored": 13,
+        "stored_direction_split": null,
+        "distinct_known_polarities": null
+      }
+    },
+    {
+      "cluster_id": "T-0021",
+      "size": 13,
+      "papers": 2,
+      "paper_ids": [
+        "2605.23901v1",
+        "2607.28611v1"
+      ],
+      "cross_paper": true,
+      "edge_count": 35,
+      "max_edge_distance": 0.347308,
+      "weakest_link_distance": 0.719158,
+      "weakest_link_lower_bound": 0.719158,
+      "weakest_link_method": "exact",
+      "weakest_link_sampled_estimate": null,
+      "exceeds_gate": true,
+      "polarity": {
+        "members_with_stored_direction": 1,
+        "members_direction_not_stored": 12,
+        "stored_direction_split": {
+          "increase": 0,
+          "decrease": 0,
+          "no_effect": 0,
+          "unknown": 1
+        },
+        "distinct_known_polarities": 0
+      }
+    },
+    {
+      "cluster_id": "T-0028",
+      "size": 11,
+      "papers": 8,
+      "paper_ids": [
+        "2207.05221",
+        "2301.13379",
+        "2605.23899v1",
+        "2605.23901v1",
+        "2605.26087v1",
+        "2605.26100v1",
+        "2605.26110v1",
+        "2605.26114v1"
+      ],
+      "cross_paper": true,
+      "edge_count": 11,
+      "max_edge_distance": 0.345799,
+      "weakest_link_distance": 0.715894,
+      "weakest_link_lower_bound": 0.715894,
+      "weakest_link_method": "exact",
+      "weakest_link_sampled_estimate": null,
+      "exceeds_gate": true,
+      "polarity": {
+        "members_with_stored_direction": 0,
+        "members_direction_not_stored": 11,
+        "stored_direction_split": null,
+        "distinct_known_polarities": null
+      }
+    },
+    {
+      "cluster_id": "T-0032",
+      "size": 9,
+      "papers": 3,
+      "paper_ids": [
+        "2605.23901v1",
+        "2605.26099v1",
+        "2605.26106v1"
+      ],
+      "cross_paper": true,
+      "edge_count": 14,
+      "max_edge_distance": 0.344349,
+      "weakest_link_distance": 0.533713,
+      "weakest_link_lower_bound": 0.533713,
+      "weakest_link_method": "exact",
+      "weakest_link_sampled_estimate": null,
+      "exceeds_gate": true,
+      "polarity": {
+        "members_with_stored_direction": 0,
+        "members_direction_not_stored": 9,
+        "stored_direction_split": null,
+        "distinct_known_polarities": null
+      }
+    },
+    {
+      "cluster_id": "T-0039",
+      "size": 7,
+      "papers": 2,
+      "paper_ids": [
+        "2207.05221",
+        "2605.26092v1"
+      ],
+      "cross_paper": true,
+      "edge_count": 8,
+      "max_edge_distance": 0.34171,
+      "weakest_link_distance": 0.710394,
+      "weakest_link_lower_bound": 0.710394,
+      "weakest_link_method": "exact",
+      "weakest_link_sampled_estimate": null,
+      "exceeds_gate": true,
+      "polarity": {
+        "members_with_stored_direction": 0,
+        "members_direction_not_stored": 7,
+        "stored_direction_split": null,
+        "distinct_known_polarities": null
+      }
+    }
+  ],
+  "polarity_policy": {
+    "source": "claim `direction` property in Neo4j only",
+    "claims_with_direction": 289,
+    "claims_without_direction": 2162,
+    "inferred_from_text": false,
+    "word_lists": {
+      "increase": [
+        "gain",
+        "gains",
+        "grows",
+        "growth",
+        "higher",
+        "improve",
+        "improved",
+        "improvement",
+        "improves",
+        "increase",
+        "increased",
+        "increases",
+        "increasing",
+        "outperform",
+        "outperformed",
+        "outperforms",
+        "positive",
+        "rise",
+        "rises",
+        "up"
+      ],
+      "decrease": [
+        "decrease",
+        "decreased",
+        "decreases",
+        "decreasing",
+        "degrade",
+        "degraded",
+        "degrades",
+        "down",
+        "drop",
+        "drops",
+        "falls",
+        "lower",
+        "negative",
+        "reduce",
+        "reduced",
+        "reduces",
+        "reduction",
+        "underperform",
+        "underperforms",
+        "worse",
+        "worsened",
+        "worsens"
+      ],
+      "no_effect": [
+        "equal",
+        "flat",
+        "neutral",
+        "no change",
+        "no effect",
+        "no_change",
+        "no_effect",
+        "no_impact",
+        "none",
+        "same",
+        "stable",
+        "unchanged"
+      ]
+    },
+    "note": "A cross-paper cluster is a proposition cluster for the audit regardless of whether direction is stored."
+  },
+  "audit_sample": {
+    "file": "reports\\c1-day2b-audit-sample.md",
+    "seed": 20261122,
+    "requested": 60,
+    "returned": 60,
+    "cross_paper_sampled": 18,
+    "same_paper_sampled": 42,
+    "cross_paper_available": 18,
+    "same_paper_available": 172,
+    "cross_paper_truncated": false,
+    "shortfall": 0,
+    "complete": true,
+    "singletons_excluded": 484,
+    "selection_order": "1) ALL cross-paper multi-claim clusters (size-descending), capped at sample_size via random.Random(seed).shuffle if there are more; 2) same-paper multi-claim clusters in seeded order; 3) singletons are never used as padding.",
+    "cluster_ids": [
+      "T-0001",
+      "T-0002",
+      "T-0004",
+      "T-0005",
+      "T-0014",
+      "T-0020",
+      "T-0021",
+      "T-0028",
+      "T-0032",
+      "T-0039",
+      "T-0052",
+      "T-0053",
+      "T-0061",
+      "T-0062",
+      "T-0082",
+      "T-0108",
+      "T-0109",
+      "T-0110",
+      "T-0003",
+      "T-0006",
+      "T-0011",
+      "T-0013",
+      "T-0017",
+      "T-0026",
+      "T-0042",
+      "T-0043",
+      "T-0045",
+      "T-0049",
+      "T-0051",
+      "T-0055",
+      "T-0058",
+      "T-0078",
+      "T-0079",
+      "T-0080",
+      "T-0090",
+      "T-0091",
+      "T-0093",
+      "T-0094",
+      "T-0095",
+      "T-0098",
+      "T-0114",
+      "T-0120",
+      "T-0124",
+      "T-0126",
+      "T-0132",
+      "T-0137",
+      "T-0141",
+      "T-0142",
+      "T-0150",
+      "T-0152",
+      "T-0159",
+      "T-0161",
+      "T-0162",
+      "T-0168",
+      "T-0170",
+      "T-0171",
+      "T-0174",
+      "T-0180",
+      "T-0185",
+      "T-0188"
+    ]
+  },
+  "purity_audit": {
+    "owner": "Soham",
+    "definition": "A cluster is PURE if every member claim is about the same proposition — the same claim being made, under comparable conditions.",
+    "labels": [
+      "pure",
+      "impure",
+      "borderline"
+    ],
+    "kill_rule": "purity < 80% on Soham's audit kills C1",
+    "labelled_by_this_script": false
+  },
+  "llm_calls": {
+    "proof_run_id": "v2step1-full-20261122",
+    "before": {
+      "label": "before",
+      "table": "llm_calls",
+      "available": true,
+      "db": "data\\db\\llm_cost.db",
+      "run_id": "v2step1-full-20261122",
+      "rows_for_run_id": 145,
+      "rows_total": 195,
+      "max_id": 195
+    },
+    "after": {
+      "label": "after",
+      "table": "llm_calls",
+      "available": true,
+      "db": "data\\db\\llm_cost.db",
+      "run_id": "v2step1-full-20261122",
+      "rows_for_run_id": 145,
+      "rows_total": 195,
+      "max_id": 195
+    },
+    "identical": true,
+    "llm_calls_made_by_this_task": 0
+  },
+  "llm_free_proof": {
+    "guard_modules": [
+      "llm",
+      "agents",
+      "groq",
+      "anthropic",
+      "google.generativeai",
+      "openai"
+    ],
+    "guard": "passed",
+    "provider_modules_in_process": []
+  },
+  "corpus_check": {
+    "api_stats_before": {
+      "url": "http://localhost:8000/api/stats",
+      "ok": true,
+      "papers": 52,
+      "claims": 2451,
+      "contradictions": 224,
+      "gaps": 18,
+      "experiments": 36,
+      "field_note": "the third number in /api/stats is CONTRADICTS relationships (224), not total relationships (2,900 across all types)"
+    },
+    "api_stats_after": {
+      "url": "http://localhost:8000/api/stats",
+      "ok": true,
+      "papers": 52,
+      "claims": 2451,
+      "contradictions": 224,
+      "gaps": 18,
+      "experiments": 36,
+      "field_note": "the third number in /api/stats is CONTRADICTS relationships (224), not total relationships (2,900 across all types)"
+    },
+    "unchanged": true
+  }
+}

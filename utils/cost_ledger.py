@@ -202,6 +202,7 @@ CREATE TABLE IF NOT EXISTS llm_calls (
     cost_usd          REAL,                      -- LIST price, always computed
     spend_usd         REAL,                      -- real spend; NULL = not measured
     paper_id          TEXT,
+    item_id           TEXT, -- resume identity for stages measured per item
     parent_call_id    INTEGER REFERENCES llm_calls(id),
     latency_ms        REAL,
     ok                INTEGER NOT NULL DEFAULT 1,
@@ -218,6 +219,22 @@ CREATE TABLE IF NOT EXISTS ledger_meta (
 """
 
 
+def _ensure_columns(conn: sqlite3.Connection) -> None:
+    """Additive upgrades so a ledger written by an older build keeps working.
+
+    ``CREATE TABLE IF NOT EXISTS`` never adds a column to an existing table, so
+    every column later code selects must be added here. Indexes over those
+    columns are created here too, after the column is guaranteed to exist.
+    """
+    columns = {row["name"] for row in conn.execute("PRAGMA table_info(llm_calls)")}
+    if "item_id" not in columns:
+        conn.execute("ALTER TABLE llm_calls ADD COLUMN item_id TEXT")
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_llm_calls_run_item "
+        "ON llm_calls (run_id, stage, item_id, ok)"
+    )
+
+
 def init_db(path: Path | None = None, *, reseed: bool = False) -> Path:
     """Create the schema and seed the verified price rows. Idempotent."""
     target = path or db_path()
@@ -231,6 +248,7 @@ def init_db(path: Path | None = None, *, reseed: bool = False) -> Path:
         conn = _connect(target)
         try:
             conn.executescript(_SCHEMA)
+            _ensure_columns(conn)
             row = conn.execute(
                 "SELECT value FROM ledger_meta WHERE key = 'seed_version'"
             ).fetchone()
@@ -286,6 +304,7 @@ def init_db(path: Path | None = None, *, reseed: bool = False) -> Path:
 
 _run_id: ContextVar[str | None] = ContextVar("axion_run_id", default=None)
 _paper_id: ContextVar[str | None] = ContextVar("axion_paper_id", default=None)
+_item_id: ContextVar[str | None] = ContextVar("axion_item_id", default=None)
 _parent_call_id: ContextVar[int | None] = ContextVar(
     "axion_parent_call_id", default=None
 )
@@ -326,6 +345,25 @@ def paper_scope(paper_id: str | None) -> Iterator[str | None]:
         yield paper_id
     finally:
         _paper_id.reset(token)
+
+
+def current_item_id() -> str | None:
+    """Identity of the item being measured (e.g. a contradiction id)."""
+    return _item_id.get()
+
+
+@contextmanager
+def item_scope(item_id: str | None) -> Iterator[str | None]:
+    """Attribute rows written in this block to one measurable item.
+
+    Per-item stages resume on this value, so it has to be set around the
+    production call, not around the ledger write alone.
+    """
+    token = _item_id.set(item_id)
+    try:
+        yield item_id
+    finally:
+        _item_id.reset(token)
 
 
 @contextmanager
@@ -460,6 +498,7 @@ def record_llm_call(
     parent_call_id: int | None = None,
     run_id: str | None = None,
     paper_id: str | None = None,
+    item_id: str | None = None,
     path: Path | None = None,
 ) -> int | None:
     """
@@ -499,8 +538,8 @@ def record_llm_call(
                 INSERT INTO llm_calls (
                     ts, run_id, stage, call_site, provider, model, tier,
                     prompt_tokens, completion_tokens, cached_tokens, cost_usd,
-                    spend_usd, paper_id, parent_call_id, latency_ms, ok, error
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    spend_usd, paper_id, item_id, parent_call_id, latency_ms, ok, error
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
@@ -516,6 +555,7 @@ def record_llm_call(
                     cost,
                     None,  # spend_usd: real spend is measured separately, if ever
                     paper_id if paper_id is not None else current_paper_id(),
+            item_id if item_id is not None else current_item_id(),
                     parent_call_id if parent_call_id is not None else _parent_call_id.get(),
                     float(latency_ms) if latency_ms is not None else None,
                     1 if ok else 0,

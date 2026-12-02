@@ -35,8 +35,10 @@ experiment_recommender experiment_recommender.design_experiment
 Resume behaviour
 ----------------
 Rows already in the ledger for a ``run_id`` are trusted: extraction skips a
-paper that already has rows, and the stages without a paper id (cluster gaps,
-experiments) skip the ordered prefix already recorded. This makes a pass that
+paper that already has rows, cluster gaps skip the ordered prefix already
+recorded, and experiments resume per contradiction — a contradiction is done
+only once it has a successful design row, so failures are retried and finished
+work is never re-billed. This makes a pass that
 stops on a quota error resumable under the *same* run_id without double pricing.
 
 Usage
@@ -244,6 +246,27 @@ def _rows_done(run_id: str, stage: str) -> int:
     finally:
         conn.close()
     return int(row["n"] or 0)
+
+
+def _items_done(run_id: str, stage: str) -> set[str]:
+    """Items of a per-item stage that already have at least one ok row.
+
+    Resume must key on the item, never on the number of ledger rows: a
+    fallback chain writes one row per provider attempt, and a failed item
+    writes a row without ever producing a result. An item counts as done
+    only when some row for it succeeded.
+    """
+    ledger.init_db()
+    conn = ledger._connect()
+    try:
+        rows = conn.execute(
+            "SELECT DISTINCT item_id FROM llm_calls "
+            "WHERE run_id = ? AND stage = ? AND ok = 1 AND item_id IS NOT NULL",
+            (run_id, stage),
+        ).fetchall()
+    finally:
+        conn.close()
+    return {r["item_id"] for r in rows}
 
 
 class PassState:
@@ -483,27 +506,33 @@ def stage_temporal(run_id: str, state: PassState) -> None:
 # ─── Stage: experiment_recommender ───────────────────────────────────────────
 
 def stage_experiment_recommender(run_id: str, state: PassState) -> None:
-    from agents.experiment_recommender import design_experiment
-    from graph.neo4j_queries import get_contradictions
+ from agents.experiment_recommender import design_experiment
+ from graph.neo4j_queries import get_contradictions
 
-    contradictions = get_contradictions()
-    already = _rows_done(run_id, "experiment_recommender")
-    if already:
-        print(f"  resume: skipping the first {already} contradiction(s)")
-        contradictions = contradictions[already:]
+ contradictions = get_contradictions()
+ done = _items_done(run_id, "experiment_recommender")
+ pending = [c for c in contradictions if str(c.get("id")) not in done]
+ if done:
+  print(
+   f" resume: {len(contradictions) - len(pending)} contradiction(s) "
+   f"already designed, {len(pending)} left to attempt"
+  )
+ contradictions = pending
 
-    print(f"  {len(contradictions)} contradiction(s) to design for")
-    designed = 0
-    guard = QuotaGuard()
-    for contradiction in contradictions:
-        try:
-            ok = bool(design_experiment(contradiction))
-        except Exception as exc:  # noqa: BLE001
-            guard.failure(exc, f"contradiction {contradiction.get('id')}")
-            continue
-        guard.ok()
-        designed += ok
-    print(f"  designs parsed: {designed}/{len(contradictions)}")
+ print(f" {len(contradictions)} contradiction(s) to design for")
+ designed = 0
+ guard = QuotaGuard()
+ for contradiction in contradictions:
+  item_id = str(contradiction.get("id"))
+  try:
+   with ledger.item_scope(item_id):
+    ok = bool(design_experiment(contradiction))
+  except Exception as exc: # noqa: BLE001
+   guard.failure(exc, f"contradiction {item_id}")
+   continue
+  guard.ok()
+  designed += ok
+ print(f" designs parsed: {designed}/{len(contradictions)}")
 
 
 # ─── Fallback verification ────────────────────────────────────────────

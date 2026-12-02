@@ -157,6 +157,83 @@ def _papers_done(run_id: str, stage: str) -> set[str]:
     return {r["paper_id"] for r in rows}
 
 
+def _completed_calls_by_paper(run_id: str, stage: str) -> dict[str, int]:
+    """Successful calls already recorded per paper for a stage."""
+    ledger.init_db()
+    conn = ledger._connect()
+    try:
+        rows = conn.execute(
+            "SELECT paper_id, COUNT(*) AS n FROM llm_calls "
+            "WHERE run_id = ? AND stage = ? AND ok = 1 "
+            "AND paper_id IS NOT NULL GROUP BY paper_id",
+            (run_id, stage),
+        ).fetchall()
+    finally:
+        conn.close()
+    return {r["paper_id"]: int(r["n"]) for r in rows}
+
+
+def _section_progress(run_id: str, paper_id: str) -> tuple[set[int], int]:
+    """Which of a paper's target sections are already done, and how many
+    sections have been attempted at all.
+
+    A section attempt may write more than one row: a failed provider attempt
+    followed by the fallback that served it. Those rows are chained by
+    ``parent_call_id``, so one *call* (one section) is one chain.
+
+    Chains cannot be mapped to sections by position alone, because a section
+    that failed for every provider is retried by the next pass while later
+    sections were already consumed. The stage always measures owed sections in
+    ascending order, so replaying that rule recovers the exact mapping:
+
+        next new section gets the next free index; a retry takes the earliest
+        still-owed index; a failed chain leaves its index owed.
+
+    Returns ``(done_indices, attempted)`` where ``done_indices`` may be sparse
+    and ``attempted`` counts distinct indices ever consumed.
+    """
+    ledger.init_db()
+    conn = ledger._connect()
+    try:
+        rows = conn.execute(
+            "SELECT id, parent_call_id, ok FROM llm_calls "
+            "WHERE run_id = ? AND stage = 'extraction' AND paper_id = ? "
+            "ORDER BY id ASC",
+            (run_id, paper_id),
+        ).fetchall()
+    finally:
+        conn.close()
+
+    chains: list[bool] = []
+    previous_id: int | None = None
+    for row in rows:
+        continuation = (
+            row["parent_call_id"] is not None
+            and previous_id is not None
+            and int(row["parent_call_id"]) == previous_id
+        )
+        if continuation:
+            chains[-1] = chains[-1] or bool(row["ok"])
+        else:
+            chains.append(bool(row["ok"]))
+        previous_id = int(row["id"])
+
+    done: set[int] = set()
+    owed: list[int] = []
+    next_new = 0
+    for ok in chains:
+        if owed:
+            index = owed.pop(0)
+        else:
+            index = next_new
+            next_new += 1
+        if ok:
+            done.add(index)
+        else:
+            owed.append(index)
+    return done, next_new
+
+
 def _rows_done(run_id: str, stage: str) -> int:
     conn = ledger._connect()
     try:
@@ -216,25 +293,44 @@ def stage_extraction(run_id: str, papers: list[str], state: PassState) -> None:
     structured_fields = ("subject", "predicate", "object", "metric",
                          "direction", "evidence_span", "conditions")
 
-    done = _papers_done(run_id, "extraction")
-    if done:
-        print(f"  resume: {len(done)} paper(s) already measured, skipping them")
+    # Resume at section granularity: a finished paper is skipped entirely, a
+    # half-finished one is resumed at the first section it never completed. A
+    # section that was attempted and failed for every provider is still owed, so
+    # its index is not skipped either.
+    if _papers_done(run_id, "extraction"):
+        print(f"  resume: {len(_papers_done(run_id, 'extraction'))} paper(s) "
+              f"already have extraction rows")
 
     for arxiv_id in papers:
-        if arxiv_id in done:
-            continue
         path = pdf_path(arxiv_id)
         if path is None:
             print(f"  !! no PDF for {arxiv_id} — not measurable, skipped")
             continue
 
         sections = extract_sections(path)
+        present = [name for name in READER_SECTIONS if name in sections]
+        done, attempted = _section_progress(run_id, arxiv_id)
+        if attempted > len(present):
+            print(
+                f"  !! {arxiv_id}: {attempted} attempted call(s) but only "
+                f"{len(present)} target section(s) — not re-measuring it"
+            )
+            continue
+        owed = [index for index in range(len(present)) if index not in done]
+        if not owed:
+            continue  # finished in an earlier pass of this run
+        if attempted:
+            print(
+                f"  resume: {arxiv_id} has {len(done)}/{len(present)} "
+                f"section(s) done; measuring {len(owed)} owed section(s)"
+            )
+
         calls = 0
         guard = QuotaGuard()
+        measured_here = 0
         with ledger.paper_scope(arxiv_id):
-            for section in READER_SECTIONS:
-                if section not in sections:
-                    continue
+            for index in owed:
+                section = present[index]
                 calls += 1
                 # Production isolates faults per section (agents/reader.py); the
                 # harness does the same, but a provider-wide outage stops the
@@ -245,6 +341,7 @@ def stage_extraction(run_id: str, papers: list[str], state: PassState) -> None:
                     guard.failure(exc, f"{arxiv_id}/{section}")
                     continue
                 guard.ok()
+                measured_here += 1
                 for claim in claims:
                     state.claims_seen += 1
                     if any(claim.get(f) for f in structured_fields):
@@ -252,9 +349,14 @@ def stage_extraction(run_id: str, papers: list[str], state: PassState) -> None:
                     if all(claim.get(f) for f in ("subject", "predicate", "object")):
                         state.claims_full_spo += 1
 
+        if not calls:
+            continue
         state.papers_extracted += 1
         state.extraction_calls_by_paper[arxiv_id] = calls
-        print(f"  {arxiv_id}: {calls} call(s), {len(sections)} section(s)")
+        print(
+            f"  {arxiv_id}: {calls} call(s) this pass "
+            f"({measured_here} ok, {len(present)} target section(s) total)"
+        )
 
 
 # ─── Stage: check_pair ───────────────────────────────────────────────────────
@@ -402,6 +504,59 @@ def stage_experiment_recommender(run_id: str, state: PassState) -> None:
         guard.ok()
         designed += ok
     print(f"  designs parsed: {designed}/{len(contradictions)}")
+
+
+# ─── Fallback verification ────────────────────────────────────────────
+
+def run_verify_fallback() -> int:
+    """One minimal planner call through the router; read its row back.
+
+    Used to prove the configured fallback provider is actually usable before
+    resuming a pass that will run into the primary provider's daily cap. The
+    call is a real production call site (``agents.planner.make_plan``) with a
+    one-line question, recorded under its own run id so it never mixes into a
+    measured pass.
+    """
+    from agents.planner import make_plan
+
+    run_id = ledger.new_run_id("fallback-verify")
+    print(f"verify: one planner call (run_id {run_id})")
+    with ledger.run_scope(run_id):
+        try:
+            make_plan("test")
+        except Exception as exc:  # noqa: BLE001
+            print(f"  call failed: {type(exc).__name__}: {str(exc)[:200]}")
+
+    rows = list(ledger._rows(run_id))
+    if not rows:
+        print("  !! no ledger row written - the hook did not fire")
+        return 1
+
+    print("  rows written:")
+    priced = []
+    for row in rows:
+        print(
+            f"    provider={row['provider']:<7} model={row['model']:<20} "
+            f"tier={row['tier']} in={row['prompt_tokens']:<6} "
+            f"out={row['completion_tokens']:<6} cost={row['cost_usd']} "
+            f"ok={row['ok']} parent={row['parent_call_id']}"
+        )
+        if row["error"]:
+            print(f"      error: {row['error'][:200]}")
+        if row["ok"] and row["cost_usd"] not in (None, 0, 0.0):
+            priced.append(row)
+
+    if not priced:
+        print("  !! VERIFY FAILED: no successful, priced call.")
+        return 1
+
+    best = priced[-1]
+    print(
+        f"  VERIFY OK: {best['provider']} / {best['model']} "
+        f"priced at ${best['cost_usd']:.8f} "
+        f"({best['prompt_tokens']} in / {best['completion_tokens']} out)"
+    )
+    return 0
 
 
 # ─── Smoke test ──────────────────────────────────────────────────────────────
@@ -582,6 +737,8 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="AXION V2 measured cost pass")
     parser.add_argument("--smoke", action="store_true",
                         help="one paper / one call, read the ledger row back")
+    parser.add_argument("--verify-fallback", action="store_true",
+                        help="one minimal planner call; prove the fallback is priced")
     parser.add_argument("--full", action="store_true", help="run the measured pass")
     parser.add_argument("--run-id", default=None,
                         help="reuse an existing run id (resume a stopped pass)")
@@ -592,6 +749,8 @@ def main(argv: list[str] | None = None) -> int:
                         help="smoke: section name to use")
     args = parser.parse_args(argv)
 
+    if args.verify_fallback:
+        return run_verify_fallback()
     if args.smoke:
         return run_smoke(args.pdf, args.section)
     if args.full:

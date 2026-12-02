@@ -47,9 +47,9 @@ and the system remains a self-hosted prototype, not a multi-tenant product
 
 | Area | State |
 | :--- | :--- |
-| **Live corpus** | 48 papers · 2,389 claims · 224 `CONTRADICTS` · 132 `SUPPORTS` (last verified 2026-10-23); prior snapshot also recorded 93 `RELATED_TO`, 18 gaps, 36 experiment designs |
+| **Live corpus** | 52 papers · 2,451 claims · 224 `CONTRADICTS` · 132 `SUPPORTS` (frozen V1 baseline, restore-verified); prior snapshot also recorded 93 `RELATED_TO`, 18 gaps, 36 experiment designs |
 | **Stack** | 5 Compose services defined; **not running at last check** (Docker daemon stopped). API and web were smoke-tested locally on 2026-10-23 |
-| **API** | 23 routes (22 under `/api` + `/healthz`), OpenAPI at `/docs`; `/api/health` returned `200` with Neo4j + Chroma connected and 2,389 claims |
+| **API** | 23 routes (22 under `/api` + `/healthz`), OpenAPI at `/docs`; `/api/health` returned `200` with Neo4j + Chroma connected and 2,451 claims |
 | **Auth** | Shared `AXION_API_KEY` on every write/compute route **and** job polling; fail-closed |
 | **Background work** | Durable RQ + Redis queue, separate `worker` process; `202` + `GET /api/jobs/{id}`; cross-process verified |
 | **LLM chain** | `groq` (`openai/gpt-oss-20b`) → `gemini` (`gemini-3.8-flash`, thinking disabled); Claude available, not in the chain. Credentials are configured through the environment; live quota is not guaranteed |
@@ -414,14 +414,14 @@ test that needs real provider quota.
 Two questions, two answers.
 
 **Retrieval — measured, deterministic.** `eval/measure_gate.py` replays the
-production top-8 search over all 2,389 claims (11,602 unique pairs):
+production top-8 search over all 2,451 claims (11,891 unique pairs):
 
 | Gate | Pairs sent to the judge | Claims with a candidate |
 | ---: | ---: | ---: |
 | `0.95` (previous) | **100 %** — the gate was inert | 100 % |
-| `0.35` (current) | **42.6 %** (57.4 % fewer judge calls) | 80.2 % |
+| `0.35` (current) | **42.4 %** — 5,044 pairs (57.6 % fewer judge calls) | 80.2 % |
 
-Pair distances: min 0.000, p50 0.379, p90 0.538, p99 0.652, max 0.769.
+Pair distances: min 0.000, p50 0.380, p90 0.540, p99 0.647, max 0.769.
 
 **Judging — measured in a pre-registered four-variant pilot (2026-10-23).**
 The full reviewed set is `eval/Data/axion_pairs.csv` (286 cross-paper pairs:

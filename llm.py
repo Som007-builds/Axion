@@ -13,6 +13,7 @@ Phase 3 upgrades:
 
 from __future__ import annotations
 
+import inspect
 import logging
 import random
 import threading
@@ -45,6 +46,109 @@ _TRANSIENT_RETRY_DELAYS = [2, 5, 10]
 # would have taken hours instead of minutes.
 _cooldown_until: dict[str, float] = {}
 _cooldown_lock = threading.Lock()
+
+
+# ─── Cost ledger: usage capture ──────────────────────────────────────────────
+# The provider SDKs return a usage object on every response, and the router used
+# to throw it away, so production token counting was exactly zero. Each provider
+# caller now parks the usage numbers in thread-local storage; call_llm() reads
+# them back once and writes a single ledger row (see utils/cost_ledger.py).
+# Return types are unchanged, so no caller sees a difference.
+
+_usage_local = threading.local()
+
+# Attempt accounting for the ledger cross-check against utils.metrics.
+# metrics.llm_calls_total counts *billable attempts* (a retried attempt that
+# later succeeds is counted once, at the success), and the ledger writes a row at
+# exactly those points, so the two numbers are directly comparable.
+_router_stats = {"invocations": 0, "attempts": 0, "retries": 0}
+
+
+def _capture_usage(
+    provider: str,
+    model: str,
+    prompt_tokens: int | None = None,
+    completion_tokens: int | None = None,
+    cached_tokens: int | None = None,
+) -> None:
+    """Record the usage numbers of the attempt that just completed."""
+    _usage_local.value = {
+        "provider": provider,
+        "model": model,
+        "prompt_tokens": prompt_tokens,
+        "completion_tokens": completion_tokens,
+        "cached_tokens": cached_tokens,
+    }
+
+
+# Model id per provider, used when a provider caller does not park its own
+# usage (stubbed callers in tests, and any future caller that forgets).
+_MODELS = {"groq": GROQ_MODEL, "gemini": GEMINI_MODEL, "claude": CLAUDE_MODEL}
+
+
+def _take_usage() -> dict | None:
+    """Read and clear the parked usage (never carries over between calls)."""
+    usage = getattr(_usage_local, "value", None)
+    _usage_local.value = None
+    return usage
+
+
+def _caller_module() -> str | None:
+    """First module outside the router — identifies call sites without a tag."""
+    frame = inspect.currentframe()
+    try:
+        frame = frame.f_back if frame else None
+        while frame is not None:
+            module = frame.f_globals.get("__name__", "")
+            if module != __name__ and not module.startswith("utils.cost_ledger"):
+                return module
+            frame = frame.f_back
+    finally:
+        del frame
+    return None
+
+
+def _record_ledger(
+    *,
+    provider: str,
+    model: str,
+    context: str,
+    latency_ms: float | None,
+    ok: bool,
+    error: str | None = None,
+    parent_call_id: int | None = None,
+) -> int | None:
+    """The single ledger hook: one row per billable attempt.
+
+    Returns the row id so a fallback attempt can record which call caused it.
+    Swallows every error — accounting must never break an LLM call.
+    """
+    try:
+        from utils import cost_ledger as ledger
+
+        usage = _take_usage()
+        # The model id that actually answered beats the configured default.
+        actual_model = (usage or {}).get("model") or model
+
+        return ledger.record_llm_call(
+            provider=provider,
+            model=actual_model,
+            usage=usage,
+            latency_ms=latency_ms,
+            context=context,
+            caller_module=_caller_module(),
+            ok=ok,
+            error=error,
+            parent_call_id=parent_call_id,
+        )
+    except Exception as exc:  # noqa: BLE001
+        logger.error(f"[llm] cost ledger hook failed ({exc})")
+        return None
+
+
+def router_stats() -> dict:
+    """Process-local router counters (invocations / attempts / retries)."""
+    return dict(_router_stats)
 
 
 def _in_cooldown(provider: str) -> bool:
@@ -118,6 +222,15 @@ def _call_groq(prompt: str, max_tokens: int) -> str:
     if "gpt-oss" in GROQ_MODEL or "qwen3" in GROQ_MODEL:
         kwargs["reasoning_effort"] = "low"
     response = client.chat.completions.create(**kwargs)
+    usage = getattr(response, "usage", None)
+    details = getattr(usage, "prompt_tokens_details", None) if usage else None
+    _capture_usage(
+        "groq",
+        GROQ_MODEL,
+        prompt_tokens=getattr(usage, "prompt_tokens", None),
+        completion_tokens=getattr(usage, "completion_tokens", None),
+        cached_tokens=getattr(details, "cached_tokens", None),
+    )
     return (response.choices[0].message.content or "").strip()
 
 
@@ -130,6 +243,19 @@ def _call_gemini(prompt: str, max_tokens: int) -> str:
         contents=prompt,
         config=_gemini_generation_config(max_tokens),
     )
+    # Gemini bills thinking tokens as output, so they belong in the output
+    # count even when they never appear in the text.
+    meta = getattr(response, "usage_metadata", None)
+    if meta is not None:
+        candidates = getattr(meta, "candidates_token_count", None) or 0
+        thoughts = getattr(meta, "thoughts_token_count", None) or 0
+        _capture_usage(
+            "gemini",
+            GEMINI_MODEL,
+            prompt_tokens=getattr(meta, "prompt_token_count", None),
+            completion_tokens=candidates + thoughts,
+            cached_tokens=getattr(meta, "cached_content_token_count", None),
+        )
     if not response.text:
         # Blocked or thought-only completion. Raise instead of letting
         # `None.strip()` escape as an AttributeError so the fallback chain
@@ -161,6 +287,14 @@ def _call_claude(prompt: str, max_tokens: int) -> str:
         model=CLAUDE_MODEL,
         max_tokens=max_tokens,
         messages=[{"role": "user", "content": prompt}],
+    )
+    usage = getattr(response, "usage", None)
+    _capture_usage(
+        "claude",
+        CLAUDE_MODEL,
+        prompt_tokens=getattr(usage, "input_tokens", None),
+        completion_tokens=getattr(usage, "output_tokens", None),
+        cached_tokens=getattr(usage, "cache_read_input_tokens", None),
     )
     return response.content[0].text.strip()
 
@@ -219,6 +353,12 @@ def call_llm(
 
     last_error: Exception | None = None
 
+    # Ledger bookkeeping for this invocation: the row id of the previous failed
+    # attempt (so a fallback can record what caused it) and the model actually
+    # used, which is per provider rather than per chain.
+    _router_stats["invocations"] += 1
+    parent_row_id: int | None = None
+
     # Skip providers that are in a post-failure cooldown — unless that would
     # leave nothing to try, in which case run the chain as-is (better a slow
     # attempt than a guaranteed failure).
@@ -238,6 +378,8 @@ def call_llm(
 
         for attempt in range(retries):
             t0 = time.perf_counter()
+            _router_stats["attempts"] += 1
+            _take_usage()  # clear anything a previous attempt left behind
             try:
                 result = caller(prompt, max_tokens)
                 if not result or not result.strip():
@@ -256,6 +398,15 @@ def call_llm(
                         duration_ms=elapsed_ms,
                         success=True,
                     )
+
+                _record_ledger(
+                    provider=provider,
+                    model=_MODELS.get(provider, provider),
+                    context=context,
+                    latency_ms=elapsed_ms,
+                    ok=True,
+                    parent_call_id=parent_row_id,
+                )
 
                 # ── Cache store ───────────────────────────────────────────────
                 if LLM_CACHE_ENABLED:
@@ -283,6 +434,7 @@ def call_llm(
                         base_delay = schedule[min(attempt, len(schedule) - 1)]
                         jitter = random.uniform(-3.0, 3.0)
                         delay = max(1.0, base_delay + jitter)
+                        _router_stats["retries"] += 1
                         logger.warning(
                             f"{tag} [{provider}] "
                             f"{'Rate-limited' if rate_limited else 'Temporarily unavailable'}"
@@ -303,6 +455,15 @@ def call_llm(
                             success=False,
                             rate_limited=rate_limited,
                         )
+                    parent_row_id = _record_ledger(
+                        provider=provider,
+                        model=_MODELS.get(provider, provider),
+                        context=context,
+                        latency_ms=elapsed_ms,
+                        ok=False,
+                        error=f"{reason} after {retries} attempts: {exc}",
+                        parent_call_id=parent_row_id,
+                    )
                     last_error = exc
                     _start_cooldown(provider, reason)
                     break   # move to next provider
@@ -322,6 +483,15 @@ def call_llm(
                             duration_ms=elapsed_ms,
                             success=False,
                         )
+                    parent_row_id = _record_ledger(
+                        provider=provider,
+                        model=_MODELS.get(provider, provider),
+                        context=context,
+                        latency_ms=elapsed_ms,
+                        ok=False,
+                        error=f"non-retriable error: {exc}",
+                        parent_call_id=parent_row_id,
+                    )
                     last_error = exc
                     _start_cooldown(provider, "non-retriable error")
                     break   # move to next provider

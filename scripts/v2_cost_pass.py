@@ -62,6 +62,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+import config  # noqa: E402
 from config import CONTRADICTION_MAX_DISTANCE  # noqa: E402
 from utils import cost_ledger as ledger  # noqa: E402
 
@@ -704,17 +705,29 @@ def _report(run_id, state, metrics_before, metrics_after, credit_before,
 
     totals = ledger.run_totals(run_id)
     by_stage = ledger.by_stage(run_id)
+    cache_hits = int(totals.get("cache_hits") or 0)
+    process_hits = int(llm.router_stats().get("cache_hits") or 0)
+    process_rows = int(credit_after.get("rows") or 0)
+    # A cache hit is not a provider call, so the metrics cross-check compares
+    # metrics against process rows *minus* this process's hits.
+    provider_rows = process_rows - process_hits
+    metrics_delta = metrics_after - metrics_before
+    gap = provider_rows - metrics_delta
 
     print("\n" + "=" * 78)
     print(f"PASS RESULT — run_id {run_id}")
     print(f"corpus {ledger.CORPUS_LINE}")
     print("=" * 78)
     print(f"wall time           : {elapsed / 60:.1f} min")
-    print(f"ledger rows written : {totals.get('calls')}")
-    print(f"metrics calls_total : {metrics_after - metrics_before} "
+    print(f"ledger rows written : {totals.get('calls')} (run-wide)")
+    print(f"  cache hits        : {cache_hits} "
+          f"(cost 0 — would-have-been tokens recorded as saved)")
+    print(f"metrics calls_total : {metrics_delta} "
           f"(delta over this process)")
     print(f"router   invocations: {llm.router_stats()}")
-    print(f"ledger  rows/errors : {credit_after['rows']} / {credit_after['errors']}")
+    print(f"ledger  rows/errors : {process_rows} / {credit_after['errors']}")
+    print(f"reconcile (process) : provider rows {provider_rows} "
+          f"vs metrics {metrics_delta} → gap {gap}")
 
     print("\nper stage (ledger):")
     for row in by_stage:
@@ -739,13 +752,23 @@ def _report(run_id, state, metrics_before, metrics_after, credit_before,
         "corpus": ledger.CORPUS_LINE,
         "wall_time_min": round(elapsed / 60.0, 2),
         "ledger_calls": totals.get("calls"),
-        "metrics_calls_delta": metrics_after - metrics_before,
+        "cache_hits": cache_hits,
+        "cache_saved_prompt_tokens": sum(
+            int(r.get("prompt_tokens") or 0)
+            for r in ledger.cache_hit_rows(run_id)
+        ),
+        "cache_saved_completion_tokens": sum(
+            int(r.get("completion_tokens") or 0)
+            for r in ledger.cache_hit_rows(run_id)
+        ),
+        "metrics_calls_delta": metrics_delta,
+        "metrics_gap": gap,
         "router_stats": llm.router_stats(),
         "ledger_stats": credit_after,
         "by_stage": [
-            {k: row[k] for k in ("stage", "calls", "ok_calls", "prompt_tokens",
-                                 "completion_tokens", "cached_tokens",
-                                 "cost_usd", "unpriced")}
+            {k: row[k] for k in ("stage", "calls", "ok_calls", "cache_hits",
+                                 "prompt_tokens", "completion_tokens",
+                                 "cached_tokens", "cost_usd", "unpriced")}
             for row in by_stage
         ],
         "measures": state.as_dict(),
@@ -773,6 +796,9 @@ def main(argv: list[str] | None = None) -> int:
                         help="reuse an existing run id (resume a stopped pass)")
     parser.add_argument("--stages", default=None,
                         help=f"comma-separated subset of {','.join(ALL_STAGES)}")
+    parser.add_argument("--cache", action="store_true",
+                        help="enable the SQLite content cache for this run "
+                             "(default: off, see LLM_CACHE_SQLITE_ENABLED)")
     parser.add_argument("--pdf", default=None, help="smoke: arXiv id to use")
     parser.add_argument("--section", default="Abstract",
                         help="smoke: section name to use")
@@ -783,6 +809,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.smoke:
         return run_smoke(args.pdf, args.section)
     if args.full:
+        if args.cache:
+            config.LLM_CACHE_SQLITE_ENABLED = True
+            print("[cache] content cache ENABLED for this run")
         stages = ALL_STAGES
         if args.stages:
             stages = tuple(s.strip() for s in args.stages.split(",") if s.strip())

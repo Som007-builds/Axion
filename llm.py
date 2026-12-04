@@ -61,7 +61,7 @@ _usage_local = threading.local()
 # metrics.llm_calls_total counts *billable attempts* (a retried attempt that
 # later succeeds is counted once, at the success), and the ledger writes a row at
 # exactly those points, so the two numbers are directly comparable.
-_router_stats = {"invocations": 0, "attempts": 0, "retries": 0}
+_router_stats = {"invocations": 0, "attempts": 0, "retries": 0, "cache_hits": 0}
 
 
 def _capture_usage(
@@ -93,6 +93,11 @@ def _take_usage() -> dict | None:
     return usage
 
 
+def _peek_usage() -> dict | None:
+    """Read the parked usage without clearing it (cache store needs tokens)."""
+    return getattr(_usage_local, "value", None)
+
+
 def _caller_module() -> str | None:
     """First module outside the router — identifies call sites without a tag."""
     frame = inspect.currentframe()
@@ -117,6 +122,7 @@ def _record_ledger(
     ok: bool,
     error: str | None = None,
     parent_call_id: int | None = None,
+    cache_hit: bool = False,
 ) -> int | None:
     """The single ledger hook: one row per billable attempt.
 
@@ -140,10 +146,58 @@ def _record_ledger(
             ok=ok,
             error=error,
             parent_call_id=parent_call_id,
+            cache_hit=cache_hit,
         )
     except Exception as exc:  # noqa: BLE001
         logger.error(f"[llm] cost ledger hook failed ({exc})")
         return None
+
+
+def _content_cache_lookup(
+    stage: str,
+    template_version: str,
+    prompt: str,
+    providers: list[str],
+) -> tuple[str, str, dict] | None:
+    """First stored response for (stage, model, version, prompt), or None."""
+    try:
+        from utils import llm_cache
+
+        for provider in providers:
+            model = _MODELS.get(provider, provider)
+            entry = llm_cache.get_content_cached(
+                stage, model, template_version, prompt
+            )
+            if entry is not None:
+                return provider, model, entry
+    except Exception as exc:  # noqa: BLE001 - cache must never break a call
+        logger.warning(f"[llm] content cache lookup failed ({exc})")
+    return None
+
+
+def _content_cache_store(
+    stage: str,
+    template_version: str,
+    prompt: str,
+    provider: str,
+    response: str,
+    usage: dict | None,
+) -> None:
+    """Store a successful response so a repeat of this exact input is a hit."""
+    try:
+        from utils import llm_cache
+
+        llm_cache.set_content_cached(
+            stage=stage,
+            model=_MODELS.get(provider, provider),
+            template_version=template_version,
+            prompt=prompt,
+            response=response,
+            prompt_tokens=int((usage or {}).get("prompt_tokens") or 0),
+            completion_tokens=int((usage or {}).get("completion_tokens") or 0),
+        )
+    except Exception as exc:  # noqa: BLE001 - cache must never break a call
+        logger.warning(f"[llm] content cache store failed ({exc})")
 
 
 def router_stats() -> dict:
@@ -313,6 +367,8 @@ def call_llm(
     max_tokens: int = 1500,
     retries: int = 5,
     context: str = "",
+    stage: str | None = None,
+    template_version: str = "v1",
 ) -> str:
     """
     Route a prompt through the configured LLM provider chain.
@@ -322,6 +378,10 @@ def call_llm(
         max_tokens: Maximum tokens for the response.
         retries:    How many times to retry per provider before moving to the next.
         context:    Optional tag for log messages (e.g. "reader.extract_claims").
+        stage:      Cache/ledger stage override; resolved from context/caller
+                    when omitted (see utils.cost_ledger.resolve_stage_call_site).
+        template_version: Bump when a prompt template changes, so the content
+                    cache misses instead of serving a stale answer.
 
     Returns:
         The LLM response as a stripped string.
@@ -329,21 +389,33 @@ def call_llm(
     Raises:
         Exception: When all providers in the chain are exhausted after retries.
     """
-    # ── Optional cache lookup ─────────────────────────────────────────────────
-    if LLM_CACHE_ENABLED:
+    # ── Optional in-process cache lookup ──────────────────────────────────────
+    # The in-process LRU does not write a ledger row, so it is only used when
+    # the SQLite content cache (which does account each hit) is off.
+    use_sqlite_cache = bool(config.LLM_CACHE_SQLITE_ENABLED)
+    if LLM_CACHE_ENABLED and not use_sqlite_cache:
         from utils.llm_cache import get_cached, set_cached
         primary = config.LLM_PROVIDER
         cached = get_cached(primary, prompt)
         if cached is not None:
             return cached
 
+    tag = f"[llm:{context}]" if context else "[llm]"
+    try:
+        from utils import cost_ledger as _ledger
+        resolved_stage, resolved_call_site = _ledger.resolve_stage_call_site(
+            context, _caller_module()
+        )
+    except Exception:  # noqa: BLE001 - accounting/caching must never break a call
+        resolved_stage, resolved_call_site = (context or "unknown"), "unknown"
+    if stage:
+        resolved_stage = stage
+
     # ── Metrics import (lazy, won't fail if metrics module unavailable) ───────
     try:
         from utils.metrics import metrics as _metrics
     except Exception:
         _metrics = None
-
-    tag = f"[llm:{context}]" if context else "[llm]"
 
     # Build the provider list: primary first, then remaining from chain
     primary = config.LLM_PROVIDER
@@ -369,6 +441,35 @@ def call_llm(
         skipped = [p for p in chain if p not in active_chain]
         logger.info(f"{tag} Skipping {skipped} (in cooldown after a recent failure).")
 
+    # ── Content-addressed cache lookup ────────────────────────────────────────
+    # A hit is not a provider call: it returns the stored response and writes
+    # one audit row with cache_hit=1, cost 0, and the would-have-been tokens
+    # recorded as saved rather than spent.
+    if use_sqlite_cache:
+        hit = _content_cache_lookup(resolved_stage, template_version, prompt, active_chain)
+        if hit is not None:
+            hit_provider, hit_model, entry = hit
+            _router_stats["cache_hits"] += 1
+            logger.info(
+                f"{tag} Cache hit for stage={resolved_stage!r} "
+                f"model={hit_model!r} — provider call skipped."
+            )
+            _capture_usage(
+                provider=hit_provider,
+                model=hit_model,
+                prompt_tokens=entry.get("prompt_tokens") or 0,
+                completion_tokens=entry.get("completion_tokens") or 0,
+            )
+            _record_ledger(
+                provider=hit_provider,
+                model=hit_model,
+                context=context,
+                latency_ms=0.0,
+                ok=True,
+                cache_hit=True,
+            )
+            return entry["response"]
+
     # ── Provider fallback loop ────────────────────────────────────────────────
     for provider in active_chain:
         caller = _PROVIDERS.get(provider)
@@ -386,6 +487,7 @@ def call_llm(
                     # An empty completion is a provider failure, not a valid
                     # answer — surface it so the fallback chain can proceed.
                     raise ValueError(f"[{provider}] returned an empty response")
+                usage_snapshot = _peek_usage()
                 elapsed_ms = (time.perf_counter() - t0) * 1000
 
                 logger.debug(
@@ -409,8 +511,13 @@ def call_llm(
                 )
 
                 # ── Cache store ───────────────────────────────────────────────
-                if LLM_CACHE_ENABLED:
+                if LLM_CACHE_ENABLED and not use_sqlite_cache:
                     set_cached(provider, prompt, result)
+                elif use_sqlite_cache:
+                    _content_cache_store(
+                        resolved_stage, template_version, prompt, provider, result,
+                        usage_snapshot,
+                    )
 
                 return result
 

@@ -63,6 +63,10 @@ Return ONLY valid JSON, no other text:
 Set "relationship" to CONTRADICTS only when all three booleans are true.
 """
 
+# Bump when the template text above changes: the content cache keys on this, so
+# a prompt edit without a bump would serve stale answers as hits.
+PROMPT_VERSION = "v1"
+
 
 # Statuses reported through the optional ``diagnostics`` out-param of
 # ``check_pair``. Without them, SAME_CLAIM, SAME_PAPER, UNRELATED and a JSON
@@ -164,7 +168,12 @@ def check_pair(claim_a: dict, claim_b: dict, diagnostics: dict | None = None) ->
         paper_b=claim_b["paper_title"],
     )
 
-    raw = call_llm(prompt, max_tokens=1024)
+    raw = call_llm(
+        prompt,
+        max_tokens=1024,
+        stage="check_pair",
+        template_version=PROMPT_VERSION,
+    )
 
     data = _parse_json_object(raw)
     if not isinstance(data, dict) or "relationship" not in data:

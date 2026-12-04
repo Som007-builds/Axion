@@ -206,6 +206,7 @@ CREATE TABLE IF NOT EXISTS llm_calls (
     parent_call_id    INTEGER REFERENCES llm_calls(id),
     latency_ms        REAL,
     ok                INTEGER NOT NULL DEFAULT 1,
+    cache_hit         INTEGER NOT NULL DEFAULT 0, -- 1 = served from llm_cache, cost 0
     error             TEXT
 );
 
@@ -229,6 +230,10 @@ def _ensure_columns(conn: sqlite3.Connection) -> None:
     columns = {row["name"] for row in conn.execute("PRAGMA table_info(llm_calls)")}
     if "item_id" not in columns:
         conn.execute("ALTER TABLE llm_calls ADD COLUMN item_id TEXT")
+    if "cache_hit" not in columns:
+        conn.execute(
+            "ALTER TABLE llm_calls ADD COLUMN cache_hit INTEGER NOT NULL DEFAULT 0"
+        )
     conn.execute(
         "CREATE INDEX IF NOT EXISTS idx_llm_calls_run_item "
         "ON llm_calls (run_id, stage, item_id, ok)"
@@ -499,10 +504,14 @@ def record_llm_call(
     run_id: str | None = None,
     paper_id: str | None = None,
     item_id: str | None = None,
+    cache_hit: bool = False,
     path: Path | None = None,
 ) -> int | None:
     """
     Write one ledger row for one billable router attempt.
+
+    A ``cache_hit=True`` row is not a provider call: it records the tokens the
+    call *would* have spent, with ``cost_usd`` forced to 0 — saved, not spent.
 
     Returns the row id (so a later fallback can point at it), or ``None`` when
     the row could not be written. Never raises: accounting must not be able to
@@ -514,11 +523,14 @@ def record_llm_call(
 
         price_row = lookup_price(provider, model, prompt_tokens, path)
         tier = int(price_row["tier"]) if price_row is not None else 1
-        cost = (
-            compute_cost(price_row, prompt_tokens, completion_tokens, cached_tokens)
-            if ok
-            else 0.0  # a failed attempt consumed no billable tokens
-        )
+        if cache_hit:
+            cost = 0.0  # hit: the would-have-been tokens were saved, not spent
+        elif ok:
+            cost = compute_cost(
+                price_row, prompt_tokens, completion_tokens, cached_tokens
+            )
+        else:
+            cost = 0.0  # a failed attempt consumed no billable tokens
 
         note = error
         if price_row is None:
@@ -538,8 +550,9 @@ def record_llm_call(
                 INSERT INTO llm_calls (
                     ts, run_id, stage, call_site, provider, model, tier,
                     prompt_tokens, completion_tokens, cached_tokens, cost_usd,
-                    spend_usd, paper_id, item_id, parent_call_id, latency_ms, ok, error
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    spend_usd, paper_id, item_id, parent_call_id, latency_ms, ok,
+                    cache_hit, error
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
@@ -559,6 +572,7 @@ def record_llm_call(
                     parent_call_id if parent_call_id is not None else _parent_call_id.get(),
                     float(latency_ms) if latency_ms is not None else None,
                     1 if ok else 0,
+                    1 if cache_hit else 0,
                     note,
                 ),
             )
@@ -624,6 +638,7 @@ def by_stage(run_id: str, path: Path | None = None) -> list[dict]:
                    COALESCE(SUM(completion_tokens), 0) AS completion_tokens,
                    COALESCE(SUM(cached_tokens), 0)     AS cached_tokens,
                    COALESCE(SUM(cost_usd), 0.0)        AS cost_usd,
+                   COALESCE(SUM(cache_hit), 0)         AS cache_hits,
                    SUM(CASE WHEN cost_usd IS NULL THEN 1 ELSE 0 END) AS unpriced,
                    MIN(ts) AS first_ts, MAX(ts) AS last_ts
             FROM llm_calls WHERE run_id = ?
@@ -638,6 +653,21 @@ def by_stage(run_id: str, path: Path | None = None) -> list[dict]:
     out = [dict(r) for r in rows]
     out.sort(key=lambda r: order.get(r["stage"], 99))
     return out
+
+
+def cache_hit_rows(run_id: str, path: Path | None = None) -> list[dict]:
+    """Rows served from the content cache: cost 0, tokens saved not spent."""
+    init_db(path)
+    conn = _connect(path)
+    try:
+        rows = conn.execute(
+            "SELECT stage, provider, model, prompt_tokens, completion_tokens, "
+            "cost_usd FROM llm_calls WHERE run_id = ? AND cache_hit = 1",
+            (run_id,),
+        ).fetchall()
+    finally:
+        conn.close()
+    return [dict(r) for r in rows]
 
 
 def by_paper(run_id: str, path: Path | None = None) -> list[dict]:
@@ -737,6 +767,7 @@ def run_totals(run_id: str, path: Path | None = None) -> dict:
                    COALESCE(SUM(completion_tokens), 0)     AS completion_tokens,
                    COALESCE(SUM(cached_tokens), 0)         AS cached_tokens,
                    COALESCE(SUM(cost_usd), 0.0)            AS cost_usd,
+                   COALESCE(SUM(cache_hit), 0)             AS cache_hits,
                    SUM(CASE WHEN cost_usd IS NULL THEN 1 ELSE 0 END) AS unpriced,
                    SUM(CASE WHEN parent_call_id IS NOT NULL THEN 1 ELSE 0 END)
                                                            AS escalated,

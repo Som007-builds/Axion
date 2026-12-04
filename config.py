@@ -38,6 +38,16 @@ LLM_PROVIDER_COOLDOWN_SECONDS = int(os.getenv("LLM_PROVIDER_COOLDOWN_SECONDS", "
 # for repeated identical prompts, e.g. during dev / repeated contradiction checks)
 LLM_CACHE_ENABLED = os.getenv("LLM_CACHE_ENABLED", "false").lower() == "true"
 
+# Content-addressed SQLite cache for LLM responses (Step 2, Lever 1). Off by
+# default so production behaviour is unchanged. Key = hash of (stage, model,
+# prompt template version, normalised prompt), stored in the ledger DB's own
+# `llm_cache` table — never inside `llm_calls`. A hit returns the stored
+# response and writes an `llm_calls` row with `cache_hit=1`, cost 0, and the
+# would-have-been tokens recorded as saved rather than spent.
+LLM_CACHE_SQLITE_ENABLED = os.getenv(
+    "LLM_CACHE_SQLITE_ENABLED", "false"
+).lower() == "true"
+
 # ─── Paths ───────────────────────────────────────────────────
 BASE_DIR = Path(__file__).parent
 DATA_DIR = BASE_DIR / "data"

@@ -66,6 +66,10 @@ Return ONLY valid JSON, no other text, no markdown fences:
 }}
 """
 
+# Bump when the template text above changes: the content cache keys on this, so
+# a prompt edit without a bump would serve stale answers as hits.
+PROMPT_VERSION = "v1"
+
 
 def safe_json_parse(raw: str) -> dict | None:
     """
@@ -129,7 +133,12 @@ def design_experiment(contradiction: dict) -> dict | None:
     )
 
     try:
-        raw = call_llm(prompt, max_tokens=1200)
+        raw = call_llm(
+            prompt,
+            max_tokens=1200,
+            stage="experiment_recommender",
+            template_version=PROMPT_VERSION,
+        )
 
         result = safe_json_parse(raw)
 

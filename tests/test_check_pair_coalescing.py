@@ -23,6 +23,11 @@ VERDICT = (
     '"opposite_outcome": true, "relationship": "CONTRADICTS", '
     '"confidence": 0.95, "explanation": "fixture contradiction"}'
 )
+UNRELATED = (
+    '{"same_phenomenon": false, "comparable_measurement": false, '
+    '"opposite_outcome": false, "relationship": "UNRELATED", '
+    '"confidence": 0.9, "explanation": "fixture unrelated"}'
+)
 
 
 @pytest.fixture()
@@ -72,7 +77,7 @@ def _pair_item_key(pair_key) -> str:
     return "pair::" + "::".join(pair_key)
 
 
-def _provider_factory(fail_when=None, delay=0.02):
+def _provider_factory(fail_when=None, delay=0.02, response_for=None):
     """Instrumented provider: counts in-flight calls, never leaves the process."""
     lock = threading.Lock()
     observed = {"in_flight": 0, "max_in_flight": 0, "calls": 0}
@@ -94,7 +99,7 @@ def _provider_factory(fail_when=None, delay=0.02):
                 prompt_tokens=11,
                 completion_tokens=7,
             )
-            return VERDICT
+            return response_for(prompt) if response_for else VERDICT
         finally:
             with lock:
                 observed["in_flight"] -= 1
@@ -144,7 +149,7 @@ def _rows(ledger_db, run_id):
 
 
 class TestSequentialDefault:
-    def test_cap_one_writes_todays_rows_without_batch_identity(
+    def test_cap_one_writes_pair_identity_and_verdict_without_batch_identity(
             self, ledger_db, monkeypatch, capsys):
         monkeypatch.setattr(config, "CHECK_PAIR_CONCURRENCY", 1)
         claims, by_text = _ring(4)
@@ -164,8 +169,15 @@ class TestSequentialDefault:
         rows = _rows(ledger_db, "run-seq")
         assert len(rows) == 4
         assert all(row["batch_id"] is None for row in rows)
-        assert all(row["item_id"] is None for row in rows)
         assert all(row["ok"] == 1 for row in rows)
+        expected = {
+            _pair_item_key(tuple(sorted([
+                claims[i]["id"], claims[(i + 1) % 4]["id"]
+            ])))
+            for i in range(4)
+        }
+        assert {row["item_id"] for row in rows} == expected
+        assert all(row["verdict"] == "CONTRADICTS" for row in rows)
         out = capsys.readouterr().out
         assert "judged=4 failed=0 flagged=4" in out
 
@@ -197,6 +209,7 @@ class TestCoalescedRun:
         item_ids = [row["item_id"] for row in rows]
         assert len(item_ids) == len(set(item_ids)) == 5
         assert set(item_ids) == expected
+        assert all(row["verdict"] == "CONTRADICTS" for row in rows)
         assert all(row["paper_id"] for row in rows)
 
     def test_cap_bounds_the_number_of_in_flight_calls(
@@ -241,9 +254,52 @@ class TestParityWithSequential:
         seq_rows = _rows(ledger_db, "run-seq")
         con_rows = _rows(ledger_db, "run-con")
         assert [row["ok"] for row in con_rows] == [row["ok"] for row in seq_rows]
+        assert [row["verdict"] for row in con_rows] == [row["verdict"] for row in seq_rows]
+        assert all(row["verdict"] == "CONTRADICTS" for row in seq_rows)
         assert {row["error"] for row in con_rows} == {None}
         assert all(row["batch_id"] is None for row in seq_rows)
         assert all(row["batch_id"] is not None for row in con_rows)
+
+
+class TestVerdictReadback:
+    @pytest.mark.parametrize("cap", [1, 4])
+    def test_each_row_reads_back_as_pair_and_status(
+            self, ledger_db, monkeypatch, cap):
+        """A persisted row must decode to (pair identity, check_pair status).
+
+        Covers the sequential and coalesced writers, including a None-returning
+        UNRELATED and a JSON parse failure (both would otherwise be invisible).
+        """
+        claims, by_text = _ring(4)
+
+        def response_for(prompt):
+            if claims[0]["text"] in prompt and claims[1]["text"] in prompt:
+                return UNRELATED
+            if claims[1]["text"] in prompt and claims[2]["text"] in prompt:
+                return "not JSON"
+            return VERDICT
+
+        provider, _ = _provider_factory(delay=0.0, response_for=response_for)
+        state = _run_stage(monkeypatch, ledger_db, "run-readback", claims,
+                           by_text, provider, cap)
+
+        assert state.pairs_judged == 4
+        assert state.pairs_failed == 0
+        assert state.pairs_flagged == 2
+
+        rows = _rows(ledger_db, "run-readback")
+        assert len(rows) == 4
+        assert all(row["item_id"] for row in rows)
+        assert all(row["ok"] == 1 for row in rows)
+        read_back = {row["item_id"]: row["verdict"] for row in rows}
+        expected = {}
+        for i, status in enumerate(
+                ("UNRELATED", "PARSE_FAILURE", "CONTRADICTS", "CONTRADICTS")):
+            pair = tuple(sorted([
+                claims[i]["id"], claims[(i + 1) % 4]["id"]
+            ]))
+            expected[_pair_item_key(pair)] = status
+        assert read_back == expected
 
 
 class TestFailureIsolation:

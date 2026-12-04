@@ -498,7 +498,12 @@ def stage_check_pair(
         for claim, other, pair_key in pairs:
             diagnostics: dict = {}
             try:
-                with ledger.paper_scope(claim.get("arxiv_id")):
+                # One pair = one ledger item, in sequential mode too: the
+                # pair identity and its verdict must be read back without
+                # re-judging. A cap-1 run still writes no batch_id.
+                with ledger.run_scope(run_id), \
+                        ledger.paper_scope(claim.get("arxiv_id")), \
+                        ledger.item_scope(_pair_item_id(pair_key)):
                     check_pair(claim, other, diagnostics=diagnostics)
             except Exception as exc:  # noqa: BLE001
                 guard.failure(exc, f"pair {pair_key[0]}/{pair_key[1]}")

@@ -18,6 +18,7 @@ from config import (
 from graph.neo4j_queries import get_all_claims, insert_relationship, get_contradictions
 from embeddings.store import find_similar_claims
 from llm import call_llm
+from utils import cost_ledger as ledger
 
 logger = logging.getLogger(__name__)
 
@@ -258,6 +259,11 @@ def check_pair(claim_a: dict, claim_b: dict, diagnostics: dict | None = None) ->
     verdict.
     """
     def _mark(status: str, data: dict | None = None) -> None:
+        # The verdict is only known after the provider call, so attach it to the
+        # ledger row(s) that call already wrote. This is what lets a completed
+        # run be read back as (pair, verdict) without re-judging. No-op outside
+        # a run/item scope (e.g. the eval harness).
+        ledger.record_verdict(status)
         if diagnostics is None:
             return
         diagnostics["status"] = status

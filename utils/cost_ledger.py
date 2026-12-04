@@ -209,6 +209,7 @@ CREATE TABLE IF NOT EXISTS llm_calls (
     batch_id          TEXT, -- shared id for a coalesced (concurrent) run
     parent_call_id    INTEGER REFERENCES llm_calls(id),
     escalation_reason TEXT,   -- trigger code; NULL = not a model escalation
+    verdict           TEXT,   -- check_pair status attached after parsing
     latency_ms        REAL,
     ok                INTEGER NOT NULL DEFAULT 1,
     cache_hit         INTEGER NOT NULL DEFAULT 0, -- 1 = served from llm_cache, cost 0
@@ -243,6 +244,8 @@ def _ensure_columns(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE llm_calls ADD COLUMN batch_id TEXT")
     if "escalation_reason" not in columns:
         conn.execute("ALTER TABLE llm_calls ADD COLUMN escalation_reason TEXT")
+    if "verdict" not in columns:
+        conn.execute("ALTER TABLE llm_calls ADD COLUMN verdict TEXT")
     conn.execute(
         "CREATE INDEX IF NOT EXISTS idx_llm_calls_run_item "
         "ON llm_calls (run_id, stage, item_id, ok)"
@@ -541,6 +544,7 @@ def record_llm_call(
     item_id: str | None = None,
     batch_id: str | None = None,
     cache_hit: bool = False,
+    verdict: str | None = None,
     path: Path | None = None,
 ) -> int | None:
     """
@@ -591,8 +595,8 @@ def record_llm_call(
                     ts, run_id, stage, call_site, provider, model, tier,
                     prompt_tokens, completion_tokens, cached_tokens, cost_usd,
                     spend_usd, paper_id, item_id, batch_id, parent_call_id,
-                    escalation_reason, latency_ms, ok, cache_hit, error
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    escalation_reason, verdict, latency_ms, ok, cache_hit, error
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
@@ -612,6 +616,7 @@ def record_llm_call(
                     batch_id if batch_id is not None else current_batch_id(),
                     parent_call_id if parent_call_id is not None else _parent_call_id.get(),
                     escalation_reason,
+                    verdict,
                     float(latency_ms) if latency_ms is not None else None,
                     1 if ok else 0,
                     1 if cache_hit else 0,
@@ -628,6 +633,49 @@ def record_llm_call(
         _stats["errors"] += 1
         logger.error(f"[cost_ledger] failed to record call: {exc}")
         return None
+
+
+def record_verdict(
+    status: str | None,
+    *,
+    stage: str = "check_pair",
+    run_id: str | None = None,
+    item_id: str | None = None,
+    path: Path | None = None,
+) -> int:
+    """Attach a parsed verdict/status to the judge rows of one item.
+
+    ``call_llm`` records a row before the caller can parse the answer, so the
+    status is only known afterwards. This updates every successful
+    (``ok=1``) row already written for ``(run_id, stage, item_id)`` that does
+    not yet have a verdict. A provider-failed row (``ok=0``) returned no
+    verdict and is deliberately left NULL. Returns the number of rows updated;
+    no-ops outside a run/item scope and never raises.
+    """
+    if not status:
+        return 0
+    try:
+        run = run_id if run_id is not None else current_run_id()
+        item = item_id if item_id is not None else current_item_id()
+        if not run or not item:
+            return 0
+        init_db(path)
+        conn = _connect(path)
+        with _write_lock:
+            cur = conn.execute(
+                "UPDATE llm_calls SET verdict = ? "
+                "WHERE run_id = ? AND stage = ? AND item_id = ? "
+                "AND ok = 1 AND verdict IS NULL",
+                (str(status), run, stage, item),
+            )
+            conn.commit()
+            updated = int(cur.rowcount or 0)
+            conn.close()
+        return updated
+    except Exception as exc:  # noqa: BLE001 - accounting must never break a call
+        _stats["errors"] += 1
+        logger.error(f"[cost_ledger] failed to record verdict: {exc}")
+        return 0
 
 
 def ledger_stats() -> dict:

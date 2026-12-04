@@ -29,10 +29,13 @@ Schema
 
 Escalation
 ----------
-``parent_call_id`` points at the attempt that caused this one — today that is the
-upstream-provider failure that forced a fallback (Groq → Gemini). The escalation
-rate ``e`` for a stage is the share of its calls with a non-null
-``parent_call_id``.
+``parent_call_id`` points at the attempt that caused this one: either the
+upstream-provider failure that forced a transport fallback (Groq → Gemini) or
+the primary attempt whose output tripped a stage's deterministic escalation
+trigger (Step 2, Lever 4). ``escalation_reason`` is a machine-readable trigger
+code and is set only on rows that belong to a stage-level model escalation, so
+the two cases stay distinguishable in a report. The model-escalation rate is
+``e = escalated / primary calls``, with cache hits excluded from both sides.
 
 Coverage scope
 --------------
@@ -205,6 +208,7 @@ CREATE TABLE IF NOT EXISTS llm_calls (
     item_id           TEXT, -- resume identity for stages measured per item
     batch_id          TEXT, -- shared id for a coalesced (concurrent) run
     parent_call_id    INTEGER REFERENCES llm_calls(id),
+    escalation_reason TEXT,   -- trigger code; NULL = not a model escalation
     latency_ms        REAL,
     ok                INTEGER NOT NULL DEFAULT 1,
     cache_hit         INTEGER NOT NULL DEFAULT 0, -- 1 = served from llm_cache, cost 0
@@ -237,6 +241,8 @@ def _ensure_columns(conn: sqlite3.Connection) -> None:
         )
     if "batch_id" not in columns:
         conn.execute("ALTER TABLE llm_calls ADD COLUMN batch_id TEXT")
+    if "escalation_reason" not in columns:
+        conn.execute("ALTER TABLE llm_calls ADD COLUMN escalation_reason TEXT")
     conn.execute(
         "CREATE INDEX IF NOT EXISTS idx_llm_calls_run_item "
         "ON llm_calls (run_id, stage, item_id, ok)"
@@ -529,6 +535,7 @@ def record_llm_call(
     ok: bool = True,
     error: str | None = None,
     parent_call_id: int | None = None,
+    escalation_reason: str | None = None,
     run_id: str | None = None,
     paper_id: str | None = None,
     item_id: str | None = None,
@@ -542,7 +549,9 @@ def record_llm_call(
     A ``cache_hit=True`` row is not a provider call: it records the tokens the
     call *would* have spent, with ``cost_usd`` forced to 0 — saved, not spent.
     ``batch_id`` groups the rows of one coalesced (concurrent) run; it is taken
-    from the active batch scope when omitted.
+    from the active batch scope when omitted. ``escalation_reason`` is set only
+    on a stage-level model escalation (a deterministic trigger code), never on
+    an ordinary transport fallback.
 
     Returns the row id (so a later fallback can point at it), or ``None`` when
     the row could not be written. Never raises: accounting must not be able to
@@ -582,8 +591,8 @@ def record_llm_call(
                     ts, run_id, stage, call_site, provider, model, tier,
                     prompt_tokens, completion_tokens, cached_tokens, cost_usd,
                     spend_usd, paper_id, item_id, batch_id, parent_call_id,
-                    latency_ms, ok, cache_hit, error
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    escalation_reason, latency_ms, ok, cache_hit, error
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
@@ -602,6 +611,7 @@ def record_llm_call(
                     item_id if item_id is not None else current_item_id(),
                     batch_id if batch_id is not None else current_batch_id(),
                     parent_call_id if parent_call_id is not None else _parent_call_id.get(),
+                    escalation_reason,
                     float(latency_ms) if latency_ms is not None else None,
                     1 if ok else 0,
                     1 if cache_hit else 0,
@@ -750,7 +760,18 @@ def by_model(run_id: str, path: Path | None = None) -> list[dict]:
 
 
 def escalations(run_id: str, path: Path | None = None) -> list[dict]:
-    """Escalation rate e per stage = share of calls with a parent_call_id."""
+    """Per-stage chained-attempt and model-escalation rates.
+
+    ``rate`` keeps the Step 1 meaning: every chained attempt (a row with a
+    parent_call_id, e.g. a Groq → Gemini transport fallback) over all rows.
+    ``e`` is the Step 2 model-escalation rate: rows carrying a
+    ``escalation_reason`` and a successful output over primary calls
+    (non-cache rows that are not themselves escalations). Cache hits are
+    excluded from both sides of ``e``; a cache hit is not a billable primary
+    call and cannot be escalated, because trigger-failing responses are never
+    cached. ``escalation_failures`` counts escalated attempts that did not
+    produce a response, so a failed escalation is visible without inflating e.
+    """
     init_db(path)
     conn = _connect(path)
     try:
@@ -759,7 +780,16 @@ def escalations(run_id: str, path: Path | None = None) -> list[dict]:
             SELECT stage,
                    COUNT(*) AS calls,
                    SUM(CASE WHEN parent_call_id IS NOT NULL THEN 1 ELSE 0 END)
-                       AS escalated
+                       AS escalated,
+                   COALESCE(SUM(cache_hit), 0) AS cache_hits,
+                   SUM(CASE WHEN escalation_reason IS NOT NULL AND ok = 1
+                             AND cache_hit = 0 THEN 1 ELSE 0 END)
+                       AS model_escalations,
+                   SUM(CASE WHEN escalation_reason IS NOT NULL AND ok = 0
+                             AND cache_hit = 0 THEN 1 ELSE 0 END)
+                       AS escalation_failures,
+                   SUM(CASE WHEN escalation_reason IS NULL AND cache_hit = 0
+                             THEN 1 ELSE 0 END) AS primary_calls
             FROM llm_calls WHERE run_id = ?
             GROUP BY stage
             """,
@@ -773,12 +803,21 @@ def escalations(run_id: str, path: Path | None = None) -> list[dict]:
     for r in rows:
         calls = int(r["calls"] or 0)
         escalated = int(r["escalated"] or 0)
+        cache_hits = int(r["cache_hits"] or 0)
+        model_escalations = int(r["model_escalations"] or 0)
+        escalation_failures = int(r["escalation_failures"] or 0)
+        primary_calls = int(r["primary_calls"] or 0)
         out.append(
             {
                 "stage": r["stage"],
                 "calls": calls,
                 "escalated": escalated,
                 "rate": (escalated / calls) if calls else 0.0,
+                "cache_hits": cache_hits,
+                "model_escalations": model_escalations,
+                "escalation_failures": escalation_failures,
+                "primary_calls": primary_calls,
+                "e": (model_escalations / primary_calls) if primary_calls else 0.0,
             }
         )
     out.sort(key=lambda r: order.get(r["stage"], 99))
@@ -803,6 +842,12 @@ def run_totals(run_id: str, path: Path | None = None) -> dict:
                    SUM(CASE WHEN cost_usd IS NULL THEN 1 ELSE 0 END) AS unpriced,
                    SUM(CASE WHEN parent_call_id IS NOT NULL THEN 1 ELSE 0 END)
                                                            AS escalated,
+                   SUM(CASE WHEN escalation_reason IS NOT NULL AND ok = 1
+                             AND cache_hit = 0 THEN 1 ELSE 0 END)
+                                                           AS model_escalations,
+                   SUM(CASE WHEN escalation_reason IS NOT NULL AND ok = 0
+                             AND cache_hit = 0 THEN 1 ELSE 0 END)
+                                                           AS escalation_failures,
                    COUNT(DISTINCT paper_id)                AS papers,
                    MIN(ts) AS first_ts, MAX(ts) AS last_ts
             FROM llm_calls WHERE run_id = ?

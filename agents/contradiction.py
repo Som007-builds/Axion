@@ -9,7 +9,12 @@ import json
 import logging
 import re
 
-from config import CONTRADICTION_MAX_DISTANCE
+from config import (
+    CONTRADICTION_MAX_DISTANCE,
+    ESCALATION_EMPTY_RESPONSE,
+    ESCALATION_SCHEMA_VIOLATION,
+    ESCALATION_UNPARSEABLE_OUTPUT,
+)
 from graph.neo4j_queries import get_all_claims, insert_relationship, get_contradictions
 from embeddings.store import find_similar_claims
 from llm import call_llm
@@ -125,6 +130,35 @@ def _parse_json_object(raw: str) -> dict | None:
             continue
         if isinstance(data, dict):
             return data
+    return None
+
+
+def escalation_trigger(raw: str) -> str | None:
+    """Classify a response into the stage's deterministic escalation trigger.
+
+    These are the signals ``check_pair`` already inspects: an empty
+    completion, JSON that cannot be parsed, or JSON that violates the verdict
+    schema (missing/unknown relationship, or CONTRADICTS without its full
+    decomposition). A valid UNRELATED/SUPPORTS/CONTRADICTS verdict never
+    escalates. No model confidence and no extra LLM judge is involved — the
+    router only retries on a signal the stage has already produced.
+    """
+    if not raw or not raw.strip():
+        return ESCALATION_EMPTY_RESPONSE
+
+    data = _parse_json_object(raw)
+    if data is None:
+        return ESCALATION_UNPARSEABLE_OUTPUT
+    if not isinstance(data, dict) or "relationship" not in data:
+        return ESCALATION_SCHEMA_VIOLATION
+
+    relationship = str(data["relationship"]).strip().upper()
+    if relationship not in (STATUS_UNRELATED, "SUPPORTS", "CONTRADICTS"):
+        return ESCALATION_SCHEMA_VIOLATION
+    if relationship == "CONTRADICTS" and not all(
+        _as_bool(data.get(key)) for key in DECOMPOSITION_KEYS
+    ):
+        return ESCALATION_SCHEMA_VIOLATION
     return None
 
 
@@ -260,6 +294,7 @@ def check_pair(claim_a: dict, claim_b: dict, diagnostics: dict | None = None) ->
         max_tokens=1024,
         stage="check_pair",
         template_version=PROMPT_VERSION,
+        trigger_check=escalation_trigger,
     )
 
     data = _parse_json_object(raw)

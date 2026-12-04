@@ -55,7 +55,9 @@ import argparse
 import json
 import statistics
 import sys
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest.mock import patch
 
@@ -96,22 +98,28 @@ class QuotaGuard:
     def __init__(self, limit: int = 3) -> None:
         self.limit = limit
         self.consecutive = 0
+        # Workers of the coalesced pair pool share one guard, so the
+        # consecutive-exhaustion streak is updated under a lock.
+        self._lock = threading.Lock()
 
     def ok(self) -> None:
-        self.consecutive = 0
+        with self._lock:
+            self.consecutive = 0
 
     def failure(self, exc: Exception, where: str) -> None:
         message = str(exc)
         exhausted = "All LLM providers exhausted" in message
-        self.consecutive = self.consecutive + 1 if exhausted else 0
+        with self._lock:
+            self.consecutive = self.consecutive + 1 if exhausted else 0
+            consecutive = self.consecutive
         if exhausted:
             print(
-                f"  !! provider chain exhausted ({self.consecutive}/{self.limit}) "
+                f"  !! provider chain exhausted ({consecutive}/{self.limit}) "
                 f"at {where}"
             )
-            if self.consecutive >= self.limit:
+            if consecutive >= self.limit:
                 raise ProviderExhausted(
-                    f"stopped after {self.consecutive} consecutive all-provider "
+                    f"stopped after {consecutive} consecutive all-provider "
                     f"failures at {where}: {message[:160]}"
                 )
         else:
@@ -286,6 +294,7 @@ class PassState:
         self.pairs_unresolvable = 0
         self.pairs_duplicate_resolved = 0
         self.pairs_judged = 0
+        self.pairs_failed = 0
         self.pairs_flagged = 0
 
     def as_dict(self) -> dict:
@@ -306,6 +315,7 @@ class PassState:
             "pairs_unresolvable": self.pairs_unresolvable,
             "pairs_duplicate_resolved": self.pairs_duplicate_resolved,
             "pairs_judged": self.pairs_judged,
+            "pairs_failed": self.pairs_failed,
             "pairs_flagged": self.pairs_flagged,
             "f_flagged_over_judged": f_judged,
             "f_flagged_over_gated": f_gated,
@@ -391,78 +401,163 @@ def stage_extraction(run_id: str, papers: list[str], state: PassState) -> None:
 
 # ─── Stage: check_pair ───────────────────────────────────────────────────────
 
-def stage_check_pair(run_id: str, state: PassState) -> None:
-    """Replay production's contradiction pass over the frozen claim set."""
-    from agents.contradiction import (
-        build_claim_match_index,
-        check_pair,
-        resolve_neighbour_claim_id,
-    )
+def _pair_item_id(pair_key: tuple[str, str]) -> str:
+    """Stable per-pair ledger identity for a resolved (unordered) pair."""
+    return "pair::" + "::".join(pair_key)
+
+
+def _apply_verdict(state: PassState, status: str | None) -> None:
+    """Count one judged pair exactly once, by the status check_pair reported."""
+    if status in ("SAME_PAPER", "SAME_CLAIM"):
+        state.pairs_same_paper += 1
+        return
+    state.pairs_judged += 1
+    if status == "CONTRADICTS":
+        state.pairs_flagged += 1
+
+
+def _iter_gated_pairs(claims, by_id, match_index, state: PassState):
+    """Yield (claim, other, resolved pair key) for every gated, unique pair.
+
+    Retrieval and dedupe run on the calling thread, in production order, so the
+    pair list is identical whether the pairs are judged sequentially or through
+    the bounded worker pool.
+    """
+    from agents.contradiction import resolve_neighbour_claim_id
     from embeddings.store import find_similar_claims
+
+    checked: set[tuple[str, str]] = set()
+    resolved: set[tuple[str, str]] = set()
+    for claim in claims:
+        similar = find_similar_claims(claim["text"], n_results=8)
+        for sim in similar:
+            # Retrieval dedupe stays keyed on the prefix-stripped doc id,
+            # exactly as in Step 1, so ``pairs_retrieved``/``pairs_gated``
+            # stay comparable and a pair reached from either direction is
+            # counted once. Resolved-id dedupe happens below, after the gate:
+            # one claim reached under a legacy id and under the current
+            # elementId must not be judged twice.
+            doc_id = str(sim["doc_id"])
+            raw_id = (doc_id[len("claim_"):]
+                      if doc_id.startswith("claim_") else doc_id)
+            if raw_id == str(claim["id"]):
+                continue
+            pair_key = tuple(sorted([str(claim["id"]), raw_id]))
+            if pair_key in checked:
+                continue
+            checked.add(pair_key)
+            state.pairs_retrieved += 1
+
+            if sim["distance"] > CONTRADICTION_MAX_DISTANCE:
+                continue
+            state.pairs_gated += 1
+
+            other_id = resolve_neighbour_claim_id(sim, by_id, match_index)
+            if other_id is None:
+                # Explicit counter: an unresolved legacy id shows up in the
+                # reported counts instead of vanishing as a silent drop.
+                state.pairs_unresolvable += 1
+                continue
+            state.pairs_resolved += 1
+
+            resolved_key = tuple(sorted([str(claim["id"]), other_id]))
+            if resolved_key in resolved:
+                state.pairs_duplicate_resolved += 1
+                continue
+            resolved.add(resolved_key)
+
+            yield claim, by_id[other_id], resolved_key
+
+
+def stage_check_pair(
+    run_id: str, state: PassState, concurrency: int | None = None
+) -> None:
+    """Replay production's contradiction pass over the frozen claim set.
+
+    ``concurrency`` defaults to ``config.CHECK_PAIR_CONCURRENCY`` (1 =
+    sequential, today's behaviour). Above 1 the gated pairs are judged through
+    a bounded worker pool: Groq and Gemini take one prompt per call, so this is
+    request coalescing that cuts wall-clock, not tokens.
+    """
+    from agents.contradiction import build_claim_match_index, check_pair
     from graph.neo4j_queries import get_all_claims
 
     claims = get_all_claims()
     by_id = {str(c["id"]): c for c in claims}
     match_index = build_claim_match_index(claims)
+    cap = config.CHECK_PAIR_CONCURRENCY if concurrency is None else concurrency
+    cap = max(1, int(cap or 1))
     print(f"  {len(claims)} claims, gate {CONTRADICTION_MAX_DISTANCE}")
 
-    checked: set[tuple[str, str]] = set()
-    resolved: set[tuple[str, str]] = set()
+    pairs = list(_iter_gated_pairs(claims, by_id, match_index, state))
     guard = QuotaGuard()
-    for claim in claims:
-        similar = find_similar_claims(claim["text"], n_results=8)
-        with ledger.paper_scope(claim.get("arxiv_id")):
-            for sim in similar:
-                # Retrieval dedupe stays keyed on the prefix-stripped doc id,
-                # exactly as in Step 1, so ``pairs_retrieved``/``pairs_gated``
-                # stay comparable and a pair reached from either direction is
-                # counted once. Resolved-id dedupe happens below, after the
-                # gate: one claim reached under a legacy id and under the
-                # current elementId must not be judged twice.
-                doc_id = str(sim["doc_id"])
-                raw_id = (doc_id[len("claim_"):]
-                          if doc_id.startswith("claim_") else doc_id)
-                if raw_id == str(claim["id"]):
-                    continue
-                pair_key = tuple(sorted([str(claim["id"]), raw_id]))
-                if pair_key in checked:
-                    continue
-                checked.add(pair_key)
-                state.pairs_retrieved += 1
 
-                if sim["distance"] > CONTRADICTION_MAX_DISTANCE:
-                    continue
-                state.pairs_gated += 1
-
-                other_id = resolve_neighbour_claim_id(sim, by_id, match_index)
-                if other_id is None:
-                    # Explicit counter: an unresolved legacy id shows up in the
-                    # reported counts instead of vanishing as a silent drop.
-                    state.pairs_unresolvable += 1
-                    continue
-                state.pairs_resolved += 1
-
-                resolved_key = tuple(sorted([str(claim["id"]), other_id]))
-                if resolved_key in resolved:
-                    state.pairs_duplicate_resolved += 1
-                    continue
-                resolved.add(resolved_key)
-
-                other = by_id[other_id]
-                diagnostics: dict = {}
-                try:
+    if cap == 1:
+        # Sequential path: unchanged call order and scopes, so a cap-1 run
+        # behaves exactly as the pre-lever-3 stage did.
+        for claim, other, pair_key in pairs:
+            diagnostics: dict = {}
+            try:
+                with ledger.paper_scope(claim.get("arxiv_id")):
                     check_pair(claim, other, diagnostics=diagnostics)
-                except Exception as exc:  # noqa: BLE001
-                    guard.failure(exc, f"pair {resolved_key[0]}/{resolved_key[1]}")
+            except Exception as exc:  # noqa: BLE001
+                guard.failure(exc, f"pair {pair_key[0]}/{pair_key[1]}")
+                state.pairs_failed += 1
+                continue
+            guard.ok()
+            _apply_verdict(state, diagnostics.get("status"))
+    else:
+        batch_id = ledger.new_batch_id("check_pair")
+        stop = threading.Event()
+        print(
+            f"  coalescing {len(pairs)} pair(s) over {cap} worker(s), "
+            f"batch {batch_id}"
+        )
+
+        def judge(job):
+            if stop.is_set():
+                return None  # already past the wall: spend no further call
+            claim, other, pair_key = job
+            diagnostics: dict = {}
+            try:
+                # Worker threads start from the default context, so the
+                # run id is re-established here: every concurrent row is
+                # attributed to this run, its pair and the shared batch.
+                with ledger.run_scope(run_id), \
+                        ledger.paper_scope(claim.get("arxiv_id")), \
+                        ledger.item_scope(_pair_item_id(pair_key)), \
+                        ledger.batch_scope(batch_id):
+                    check_pair(claim, other, diagnostics=diagnostics)
+            except Exception as exc:  # noqa: BLE001
+                try:
+                    guard.failure(exc, f"pair {pair_key[0]}/{pair_key[1]}")
+                except ProviderExhausted as stopped:
+                    stop.set()
+                    return ("stopped", stopped)
+                return ("failed", None)
+            guard.ok()
+            return ("ok", diagnostics.get("status"))
+
+        stopped: ProviderExhausted | None = None
+        with ThreadPoolExecutor(
+            max_workers=cap, thread_name_prefix="check-pair"
+        ) as pool:
+            futures = [pool.submit(judge, pair) for pair in pairs]
+            # Consume in submission order so the counts are deterministic even
+            # though the calls overlap.
+            for future in futures:
+                outcome = future.result()
+                if outcome is None:
                     continue
-                guard.ok()
-                status = diagnostics.get("status")
-                if status in ("SAME_PAPER", "SAME_CLAIM"):
-                    state.pairs_same_paper += 1
-                    continue
-                state.pairs_judged += 1
-                if status == "CONTRADICTS":
-                    state.pairs_flagged += 1
+                kind, payload = outcome
+                if kind == "stopped":
+                    stopped = stopped or payload
+                elif kind == "failed":
+                    state.pairs_failed += 1
+                else:
+                    _apply_verdict(state, payload)
+        if stopped is not None:
+            raise stopped
 
     print(
         f"  pairs: retrieved={state.pairs_retrieved} "
@@ -470,7 +565,8 @@ def stage_check_pair(run_id: str, state: PassState) -> None:
         f"resolved={state.pairs_resolved} "
         f"unresolvable={state.pairs_unresolvable} "
         f"duplicate_resolved={state.pairs_duplicate_resolved} "
-        f"judged={state.pairs_judged} flagged={state.pairs_flagged}"
+        f"judged={state.pairs_judged} failed={state.pairs_failed} "
+        f"flagged={state.pairs_flagged}"
     )
 
 

@@ -203,6 +203,7 @@ CREATE TABLE IF NOT EXISTS llm_calls (
     spend_usd         REAL,                      -- real spend; NULL = not measured
     paper_id          TEXT,
     item_id           TEXT, -- resume identity for stages measured per item
+    batch_id          TEXT, -- shared id for a coalesced (concurrent) run
     parent_call_id    INTEGER REFERENCES llm_calls(id),
     latency_ms        REAL,
     ok                INTEGER NOT NULL DEFAULT 1,
@@ -234,6 +235,8 @@ def _ensure_columns(conn: sqlite3.Connection) -> None:
         conn.execute(
             "ALTER TABLE llm_calls ADD COLUMN cache_hit INTEGER NOT NULL DEFAULT 0"
         )
+    if "batch_id" not in columns:
+        conn.execute("ALTER TABLE llm_calls ADD COLUMN batch_id TEXT")
     conn.execute(
         "CREATE INDEX IF NOT EXISTS idx_llm_calls_run_item "
         "ON llm_calls (run_id, stage, item_id, ok)"
@@ -310,6 +313,7 @@ def init_db(path: Path | None = None, *, reseed: bool = False) -> Path:
 _run_id: ContextVar[str | None] = ContextVar("axion_run_id", default=None)
 _paper_id: ContextVar[str | None] = ContextVar("axion_paper_id", default=None)
 _item_id: ContextVar[str | None] = ContextVar("axion_item_id", default=None)
+_batch_id: ContextVar[str | None] = ContextVar("axion_batch_id", default=None)
 _parent_call_id: ContextVar[int | None] = ContextVar(
     "axion_parent_call_id", default=None
 )
@@ -320,6 +324,11 @@ def new_run_id(label: str = "run") -> str:
     """Fresh run id: sortable timestamp + label + short random suffix."""
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     return f"{stamp}-{label}-{uuid.uuid4().hex[:6]}"
+
+
+def new_batch_id(label: str = "batch") -> str:
+    """Fresh batch id shared by every row of one coalesced (concurrent) run."""
+    return new_run_id(f"{label}-batch")
 
 
 def current_run_id() -> str | None:
@@ -357,6 +366,11 @@ def current_item_id() -> str | None:
     return _item_id.get()
 
 
+def current_batch_id() -> str | None:
+    """Shared id of the coalesced batch currently being measured."""
+    return _batch_id.get()
+
+
 @contextmanager
 def item_scope(item_id: str | None) -> Iterator[str | None]:
     """Attribute rows written in this block to one measurable item.
@@ -369,6 +383,20 @@ def item_scope(item_id: str | None) -> Iterator[str | None]:
         yield item_id
     finally:
         _item_id.reset(token)
+
+
+@contextmanager
+def batch_scope(batch_id: str | None) -> Iterator[str | None]:
+    """Attribute rows written in this block to one coalesced batch.
+
+    Set inside each worker so every row of a concurrent run shares one batch
+    id without the main thread's context leaking into sibling workers.
+    """
+    token = _batch_id.set(batch_id)
+    try:
+        yield batch_id
+    finally:
+        _batch_id.reset(token)
 
 
 @contextmanager
@@ -504,6 +532,7 @@ def record_llm_call(
     run_id: str | None = None,
     paper_id: str | None = None,
     item_id: str | None = None,
+    batch_id: str | None = None,
     cache_hit: bool = False,
     path: Path | None = None,
 ) -> int | None:
@@ -512,6 +541,8 @@ def record_llm_call(
 
     A ``cache_hit=True`` row is not a provider call: it records the tokens the
     call *would* have spent, with ``cost_usd`` forced to 0 — saved, not spent.
+    ``batch_id`` groups the rows of one coalesced (concurrent) run; it is taken
+    from the active batch scope when omitted.
 
     Returns the row id (so a later fallback can point at it), or ``None`` when
     the row could not be written. Never raises: accounting must not be able to
@@ -550,9 +581,9 @@ def record_llm_call(
                 INSERT INTO llm_calls (
                     ts, run_id, stage, call_site, provider, model, tier,
                     prompt_tokens, completion_tokens, cached_tokens, cost_usd,
-                    spend_usd, paper_id, item_id, parent_call_id, latency_ms, ok,
-                    cache_hit, error
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    spend_usd, paper_id, item_id, batch_id, parent_call_id,
+                    latency_ms, ok, cache_hit, error
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
@@ -568,7 +599,8 @@ def record_llm_call(
                     cost,
                     None,  # spend_usd: real spend is measured separately, if ever
                     paper_id if paper_id is not None else current_paper_id(),
-            item_id if item_id is not None else current_item_id(),
+                    item_id if item_id is not None else current_item_id(),
+                    batch_id if batch_id is not None else current_batch_id(),
                     parent_call_id if parent_call_id is not None else _parent_call_id.get(),
                     float(latency_ms) if latency_ms is not None else None,
                     1 if ok else 0,

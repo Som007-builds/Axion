@@ -75,6 +75,11 @@ MAX_CLAIMS_PER_PAPER = 8
 # comparable pairs (and the LLM calls they would have cost).
 CONTRADICTION_MAX_DISTANCE = float(os.getenv("CONTRADICTION_MAX_DISTANCE", "0.35"))
 
+# Bounded concurrency for check_pair (Step 2, Lever 3). Groq/Gemini standard
+# endpoints take one prompt per call, so this is request coalescing, not
+# batching: it cuts wall-clock, not tokens. 1 = sequential (today's behaviour).
+CHECK_PAIR_CONCURRENCY = max(1, int(os.getenv("CHECK_PAIR_CONCURRENCY", "1")))
+
 # Deprecated alias kept so older configs/tests keep importing successfully.
 CONTRADICTION_THRESHOLD = CONTRADICTION_MAX_DISTANCE
 

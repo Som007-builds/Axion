@@ -282,6 +282,9 @@ class PassState:
         self.pairs_retrieved = 0
         self.pairs_gated = 0
         self.pairs_same_paper = 0
+        self.pairs_resolved = 0
+        self.pairs_unresolvable = 0
+        self.pairs_duplicate_resolved = 0
         self.pairs_judged = 0
         self.pairs_flagged = 0
 
@@ -299,6 +302,9 @@ class PassState:
             "pairs_retrieved": self.pairs_retrieved,
             "pairs_gated": self.pairs_gated,
             "pairs_same_paper": self.pairs_same_paper,
+            "pairs_resolved": self.pairs_resolved,
+            "pairs_unresolvable": self.pairs_unresolvable,
+            "pairs_duplicate_resolved": self.pairs_duplicate_resolved,
             "pairs_judged": self.pairs_judged,
             "pairs_flagged": self.pairs_flagged,
             "f_flagged_over_judged": f_judged,
@@ -387,24 +393,38 @@ def stage_extraction(run_id: str, papers: list[str], state: PassState) -> None:
 
 def stage_check_pair(run_id: str, state: PassState) -> None:
     """Replay production's contradiction pass over the frozen claim set."""
-    from agents.contradiction import check_pair
+    from agents.contradiction import (
+        build_claim_match_index,
+        check_pair,
+        resolve_neighbour_claim_id,
+    )
     from embeddings.store import find_similar_claims
     from graph.neo4j_queries import get_all_claims
 
     claims = get_all_claims()
     by_id = {str(c["id"]): c for c in claims}
+    match_index = build_claim_match_index(claims)
     print(f"  {len(claims)} claims, gate {CONTRADICTION_MAX_DISTANCE}")
 
     checked: set[tuple[str, str]] = set()
+    resolved: set[tuple[str, str]] = set()
     guard = QuotaGuard()
     for claim in claims:
         similar = find_similar_claims(claim["text"], n_results=8)
         with ledger.paper_scope(claim.get("arxiv_id")):
             for sim in similar:
-                other_id = str(sim["doc_id"]).replace("claim_", "")
-                if other_id == str(claim["id"]):
+                # Retrieval dedupe stays keyed on the prefix-stripped doc id,
+                # exactly as in Step 1, so ``pairs_retrieved``/``pairs_gated``
+                # stay comparable and a pair reached from either direction is
+                # counted once. Resolved-id dedupe happens below, after the
+                # gate: one claim reached under a legacy id and under the
+                # current elementId must not be judged twice.
+                doc_id = str(sim["doc_id"])
+                raw_id = (doc_id[len("claim_"):]
+                          if doc_id.startswith("claim_") else doc_id)
+                if raw_id == str(claim["id"]):
                     continue
-                pair_key = tuple(sorted([str(claim["id"]), other_id]))
+                pair_key = tuple(sorted([str(claim["id"]), raw_id]))
                 if pair_key in checked:
                     continue
                 checked.add(pair_key)
@@ -414,15 +434,26 @@ def stage_check_pair(run_id: str, state: PassState) -> None:
                     continue
                 state.pairs_gated += 1
 
-                other = by_id.get(other_id)
-                if other is None:
+                other_id = resolve_neighbour_claim_id(sim, by_id, match_index)
+                if other_id is None:
+                    # Explicit counter: an unresolved legacy id shows up in the
+                    # reported counts instead of vanishing as a silent drop.
+                    state.pairs_unresolvable += 1
                     continue
+                state.pairs_resolved += 1
 
+                resolved_key = tuple(sorted([str(claim["id"]), other_id]))
+                if resolved_key in resolved:
+                    state.pairs_duplicate_resolved += 1
+                    continue
+                resolved.add(resolved_key)
+
+                other = by_id[other_id]
                 diagnostics: dict = {}
                 try:
                     check_pair(claim, other, diagnostics=diagnostics)
                 except Exception as exc:  # noqa: BLE001
-                    guard.failure(exc, f"pair {pair_key[0]}/{pair_key[1]}")
+                    guard.failure(exc, f"pair {resolved_key[0]}/{resolved_key[1]}")
                     continue
                 guard.ok()
                 status = diagnostics.get("status")
@@ -432,6 +463,15 @@ def stage_check_pair(run_id: str, state: PassState) -> None:
                 state.pairs_judged += 1
                 if status == "CONTRADICTS":
                     state.pairs_flagged += 1
+
+    print(
+        f"  pairs: retrieved={state.pairs_retrieved} "
+        f"gated={state.pairs_gated} same_paper={state.pairs_same_paper} "
+        f"resolved={state.pairs_resolved} "
+        f"unresolvable={state.pairs_unresolvable} "
+        f"duplicate_resolved={state.pairs_duplicate_resolved} "
+        f"judged={state.pairs_judged} flagged={state.pairs_flagged}"
+    )
 
 
 # ─── Stage: gap_finder ───────────────────────────────────────────────────────

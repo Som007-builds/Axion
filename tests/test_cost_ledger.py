@@ -211,9 +211,10 @@ class TestRecording:
         finally:
             conn.close()
         for required in (
-            "id", "ts", "run_id", "stage", "call_site", "provider", "model",
-            "tier", "prompt_tokens", "completion_tokens", "cached_tokens",
-            "cost_usd", "paper_id", "parent_call_id", "latency_ms", "ok", "error",
+            "id", "ts", "run_id", "request_id", "actor_id", "stage",
+            "call_site", "provider", "model", "tier", "prompt_tokens",
+            "completion_tokens", "cached_tokens", "cost_usd", "paper_id",
+            "parent_call_id", "latency_ms", "ok", "error",
         ):
             assert required in cols
 

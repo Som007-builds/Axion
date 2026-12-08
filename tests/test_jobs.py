@@ -180,6 +180,33 @@ class TestSubmit:
         assert row["run_id"] == job_id
         assert row["request_id"] == job_id
 
+    def test_submissions_with_different_actor_ids_are_distinguishable(
+        self, memory_store, ledger_db
+    ):
+        from jobs import backend, tasks
+        from utils import cost_ledger as ledger
+
+        def write_row(payload, job_id):
+            ledger.record_llm_call(
+                provider="groq", model="openai/gpt-oss-20b",
+                usage={"prompt_tokens": 10, "completion_tokens": 2},
+                latency_ms=1.0, context="planner",
+            )
+            return {"ok": True}
+
+        tasks.TASKS["test_ledger_actor"] = write_row
+        try:
+            job_a, _ = backend.submit("test_ledger_actor", actor_id="actor-a")
+            job_b, _ = backend.submit("test_ledger_actor", actor_id="actor-b")
+            wait_for_status(memory_store, job_a, {STATUS_COMPLETED})
+            wait_for_status(memory_store, job_b, {STATUS_COMPLETED})
+        finally:
+            tasks.TASKS.pop("test_ledger_actor", None)
+
+        rows = _ledger_rows(ledger_db)
+        assert {row["actor_id"] for row in rows} == {"actor-a", "actor-b"}
+        assert {row["run_id"] for row in rows} == {job_a, job_b}
+
     def test_rows_written_outside_a_job_have_no_run_or_request(self, ledger_db):
         from utils import cost_ledger as ledger
 

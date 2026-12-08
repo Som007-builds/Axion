@@ -55,8 +55,14 @@ def active_ingestion_job() -> dict | None:
     return None
 
 
-def submit(kind: str, payload: dict | None = None) -> tuple[str, str]:
+def submit(
+    kind: str, payload: dict | None = None, actor_id: str | None = None
+) -> tuple[str, str]:
     """Enqueue one job. Returns ``(job_id, backend)``.
+
+    ``actor_id`` is the authenticated user when the API has one, otherwise a
+    per-request session id. It travels with the job so rows written by the
+    worker can be attributed to the caller; ``None`` leaves them unattributed.
 
     Raises `JobConflictError` if an ingestion job is already in flight —
     concurrent ingestion cycles would double-write the graph.
@@ -81,6 +87,7 @@ def submit(kind: str, payload: dict | None = None) -> tuple[str, str]:
                 kind,
                 job_id,
                 payload,
+                actor_id,
                 job_id=job_id,
                 job_timeout=config.JOB_TIMEOUT_SECONDS,
                 result_ttl=config.JOB_TTL_SECONDS,
@@ -95,14 +102,16 @@ def submit(kind: str, payload: dict | None = None) -> tuple[str, str]:
                 job_id, kind, exc,
             )
 
-    _executor.submit(_run_inline, kind, job_id, payload)
+    _executor.submit(_run_inline, kind, job_id, payload, actor_id)
     logger.info("Job %s (%s) started inline", job_id, kind)
     return job_id, "inline"
 
 
-def _run_inline(kind: str, job_id: str, payload: dict) -> None:
+def _run_inline(
+    kind: str, job_id: str, payload: dict, actor_id: str | None
+) -> None:
     try:
-        run_job(kind, job_id, payload)
+        run_job(kind, job_id, payload, actor_id)
     except Exception:  # noqa: BLE001 - already recorded by run_job
         pass
 

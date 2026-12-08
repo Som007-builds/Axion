@@ -10,10 +10,12 @@ from unittest.mock import patch
 
 import pytest
 from fastapi import HTTPException
+from starlette.requests import Request
 
 from api.main import (
     get_disputes,
     get_evolution,
+    request_actor_id,
     require_trigger_secret,
     require_write_access,
     ingestion_status,
@@ -55,6 +57,32 @@ class TestWriteAccess:
             with pytest.raises(HTTPException) as exc:
                 require_trigger_secret(None)
         assert exc.value.status_code == 503
+
+
+# ─── Request attribution ──────────────────────────────────────────────────────
+
+def _request():
+    return Request({
+        "type": "http", "method": "POST", "path": "/api/query",
+        "headers": [], "query_string": b"", "state": {},
+    })
+
+
+class TestRequestActor:
+
+    def test_uses_an_authenticated_identity_when_present(self):
+        request = _request()
+        request.state.actor_id = "user-123"
+        assert request_actor_id(request) == "user-123"
+
+    def test_session_id_is_stable_within_one_request(self):
+        request = _request()
+        first = request_actor_id(request)
+        assert first.startswith("session-")
+        assert request_actor_id(request) == first
+
+    def test_session_id_differs_between_requests(self):
+        assert request_actor_id(_request()) != request_actor_id(_request())
 
 
 # ─── Temporal disputes mapping ────────────────────────────────────────────────

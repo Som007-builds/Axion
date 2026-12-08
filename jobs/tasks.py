@@ -140,15 +140,23 @@ TASKS = {
 
 # ─── Lifecycle wrapper ────────────────────────────────────────────────────────
 
-def run_job(kind: str, job_id: str, payload: dict | None = None) -> dict:
+def run_job(
+    kind: str, job_id: str, payload: dict | None = None,
+    actor_id: str | None = None,
+) -> dict:
     """Execute one job under its job id as the ledger run/request scope.
 
     Every provider call made by the job therefore carries a non-null
-    ``run_id`` and ``request_id`` equal to ``job_id``. Rows created outside a
-    job (CLI scripts, tests) keep those columns NULL rather than inheriting a
-    stale scope.
+    ``run_id`` and ``request_id`` equal to ``job_id``. ``actor_id`` is the
+    submitting user or per-request session; it stays NULL when the caller did
+    not supply one. Rows created outside a job (CLI scripts, tests) keep those
+    columns NULL rather than inheriting a stale scope.
     """
-    with ledger.run_scope(job_id), ledger.request_scope(job_id):
+    with (
+        ledger.run_scope(job_id),
+        ledger.request_scope(job_id),
+        ledger.actor_scope(actor_id),
+    ):
         return _run_job(kind, job_id, payload)
 
 

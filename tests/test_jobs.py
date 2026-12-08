@@ -6,6 +6,7 @@ formatter, and the cross-process progress mirror. Everything runs against the
 in-memory fallback backend — no Redis server required.
 """
 import json
+import sqlite3
 import time
 from unittest.mock import patch
 
@@ -65,6 +66,27 @@ def memory_store(monkeypatch):
     monkeypatch.setattr("jobs.redis_conn.get_redis", lambda: None)
     monkeypatch.setattr("jobs.redis_conn.is_configured", lambda: False)
     return store
+
+
+@pytest.fixture
+def ledger_db(tmp_path, monkeypatch):
+    """A fresh cost ledger for tests that need to inspect written rows."""
+    from utils import cost_ledger as ledger
+
+    db = tmp_path / "llm_cost.db"
+    monkeypatch.setenv("LLM_COST_DB", str(db))
+    monkeypatch.setattr(ledger, "_initialised_paths", set())
+    ledger.init_db(db, reseed=True)
+    return db
+
+
+def _ledger_rows(db):
+    conn = sqlite3.connect(str(db))
+    conn.row_factory = sqlite3.Row
+    try:
+        return [dict(r) for r in conn.execute("SELECT * FROM llm_calls ORDER BY id")]
+    finally:
+        conn.close()
 
 
 def wait_for_status(store, job_id, statuses, timeout=10.0):
@@ -134,6 +156,41 @@ class TestSubmit:
 
         assert record["result"] == {"echo": 7}
         assert record["started_at"] and record["finished_at"]
+
+    def test_job_rows_carry_the_job_id_as_run_and_request(self, memory_store, ledger_db):
+        from jobs import backend, tasks
+        from utils import cost_ledger as ledger
+
+        def write_row(payload, job_id):
+            ledger.record_llm_call(
+                provider="groq", model="openai/gpt-oss-20b",
+                usage={"prompt_tokens": 10, "completion_tokens": 2},
+                latency_ms=1.0, context="planner",
+            )
+            return {"ok": True}
+
+        tasks.TASKS["test_ledger_job"] = write_row
+        try:
+            job_id, _ = backend.submit("test_ledger_job")
+            wait_for_status(memory_store, job_id, {STATUS_COMPLETED})
+        finally:
+            tasks.TASKS.pop("test_ledger_job", None)
+
+        row = _ledger_rows(ledger_db)[0]
+        assert row["run_id"] == job_id
+        assert row["request_id"] == job_id
+
+    def test_rows_written_outside_a_job_have_no_run_or_request(self, ledger_db):
+        from utils import cost_ledger as ledger
+
+        ledger.record_llm_call(
+            provider="groq", model="openai/gpt-oss-20b",
+            usage={"prompt_tokens": 10, "completion_tokens": 2},
+            latency_ms=1.0, context="planner",
+        )
+        row = _ledger_rows(ledger_db)[0]
+        assert row["run_id"] is None
+        assert row["request_id"] is None
 
     def test_failed_job_records_a_generic_error(self, memory_store):
         from jobs import backend, tasks

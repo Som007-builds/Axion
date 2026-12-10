@@ -77,6 +77,13 @@ def ingest(query: str, n: int) -> dict:
 
     summary["elapsed"] = time.time() - start_time
 
+    if summary["total_claims"] > 0:
+        try:
+            from utils import graph_revision
+            graph_revision.bump()
+        except Exception as e:
+            logger.error(f"Failed to advance the graph revision: {e}")
+
     # Phase 9: record ingestion metrics
     try:
         from utils.metrics import metrics
@@ -113,6 +120,9 @@ def main():
     parser.add_argument("--query", type=str, default="chain of thought prompting LLM")
     parser.add_argument("--n", type=int, default=10)
     args = parser.parse_args()
+
+    from jobs.backend import startup_maintenance
+    startup_maintenance()
 
     init_neo4j()
 

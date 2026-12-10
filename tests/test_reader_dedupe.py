@@ -59,6 +59,7 @@ def test_existing_arxiv_id_skips_before_any_extraction_or_write(monkeypatch):
 
 def test_new_arxiv_id_keeps_the_existing_extraction_and_write_path(monkeypatch):
     get_paper = Mock(return_value=None)
+    get_by_hash = Mock(return_value=None)
     insert_paper = Mock(return_value=META["arxiv_id"])
     extract_sections = Mock(return_value={"Abstract": "Abstract text."})
     extract_claims = Mock(return_value=[{
@@ -73,6 +74,8 @@ def test_new_arxiv_id_keeps_the_existing_extraction_and_write_path(monkeypatch):
     _patch(
         monkeypatch,
         get_paper_by_arxiv_id=get_paper,
+        get_paper_by_content_hash=get_by_hash,
+        sha256_file=Mock(return_value="test-hash"),
         extract_sections=extract_sections,
         extract_claims_from_section=extract_claims,
         insert_paper=insert_paper,
@@ -86,6 +89,7 @@ def test_new_arxiv_id_keeps_the_existing_extraction_and_write_path(monkeypatch):
     outcome = reader.process_paper(META, Path("2401.00001.pdf"))
 
     assert outcome == 1
+    assert reader.is_skipped(outcome) is False
     get_paper.assert_called_once_with(META["arxiv_id"])
     insert_paper.assert_called_once()
     extract_sections.assert_called_once()

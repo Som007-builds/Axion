@@ -82,6 +82,7 @@ from neo4j import GraphDatabase  # noqa: E402
 
 from config import (  # noqa: E402
     EMBEDDING_MODEL,
+    NEO4J_DATABASE,
     NEO4J_PASSWORD,
     NEO4J_URI,
     NEO4J_USER,
@@ -230,7 +231,7 @@ def fetch_corpus() -> tuple[list[Claim], int]:
     """Read every claim + its structured fields from the local Neo4j corpus."""
     driver = GraphDatabase.driver(NEO4J_URI, auth=(NEO4J_USER, NEO4J_PASSWORD))
     try:
-        with driver.session() as session:
+        with driver.session(database=NEO4J_DATABASE) as session:
             papers = session.run("MATCH (p:Paper) RETURN count(p) AS n").single()["n"]
             rows = [dict(r) for r in session.run(CLAIMS_QUERY)]
     finally:

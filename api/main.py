@@ -54,6 +54,12 @@ async def lifespan(_app: FastAPI):
     logger.info("Running Axion backend startup checks...")
 
     try:
+        from jobs.backend import startup_maintenance
+        startup_maintenance()
+    except Exception as e:
+        logger.error(f"Job backend startup maintenance failed: {e}")
+
+    try:
         from graph.neo4j_client import run_query
         run_query("RETURN 1")
         logger.info("Neo4j database connection verified.")
@@ -519,10 +525,13 @@ def run_query(body: dict, request: Request, _auth: None = Depends(require_write_
     if len(question) > 500:
         raise HTTPException(status_code=422, detail="Question must not exceed 500 characters")
 
-    from jobs.backend import JOB_QUERY, submit
-    job_id, backend = submit(
-        JOB_QUERY, {"question": question}, actor_id=request_actor_id(request)
-    )
+    from jobs.backend import JOB_QUERY, JobBackendUnavailable, submit
+    try:
+        job_id, backend = submit(
+            JOB_QUERY, {"question": question}, actor_id=request_actor_id(request)
+        )
+    except JobBackendUnavailable as exc:
+        raise HTTPException(status_code=503, detail=str(exc))
     return {"job_id": job_id, "status": "queued", "backend": backend}
 
 
@@ -761,7 +770,9 @@ def trigger_ingestion(request: Request, _auth: None = Depends(require_write_acce
 
     Returns a job id; poll `GET /api/jobs/{job_id}` for completion.
     """
-    from jobs.backend import JOB_INGESTION, JobConflictError, submit
+    from jobs.backend import (
+        JOB_INGESTION, JobBackendUnavailable, JobConflictError, submit
+    )
 
     try:
         job_id, backend = submit(
@@ -769,6 +780,8 @@ def trigger_ingestion(request: Request, _auth: None = Depends(require_write_acce
         )
     except JobConflictError as exc:
         raise HTTPException(status_code=409, detail=str(exc))
+    except JobBackendUnavailable as exc:
+        raise HTTPException(status_code=503, detail=str(exc))
     return {"status": "queued", "job_id": job_id, "backend": backend}
 
 
@@ -796,7 +809,9 @@ def trigger_custom_ingestion(
     except (TypeError, ValueError):
         raise HTTPException(status_code=422, detail="limit must be an integer between 1 and 50")
 
-    from jobs.backend import JOB_CUSTOM_INGESTION, JobConflictError, submit
+    from jobs.backend import (
+        JOB_CUSTOM_INGESTION, JobBackendUnavailable, JobConflictError, submit
+    )
 
     try:
         job_id, backend = submit(
@@ -805,6 +820,8 @@ def trigger_custom_ingestion(
         )
     except JobConflictError as exc:
         raise HTTPException(status_code=409, detail=str(exc))
+    except JobBackendUnavailable as exc:
+        raise HTTPException(status_code=503, detail=str(exc))
     return {"status": "queued", "job_id": job_id, "backend": backend}
 
 

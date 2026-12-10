@@ -22,7 +22,7 @@ from __future__ import annotations
 import chromadb
 from chromadb.utils import embedding_functions
 
-from config import CHROMA_DIR, EMBEDDING_MODEL
+from config import CHROMA_DIR, CHROMA_PREFIX, EMBEDDING_MODEL
 
 # ---------------------------------------------------------------------------
 # Lazy singletons
@@ -54,16 +54,21 @@ def _get_ef() -> embedding_functions.SentenceTransformerEmbeddingFunction:
 # Collection accessors — lazy, mockable
 # ---------------------------------------------------------------------------
 
+def _collection_name(base: str) -> str:
+    """Return the configured collection name; empty prefix is historical."""
+    return f"{CHROMA_PREFIX}{base}"
+
+
 def _chunks_col() -> chromadb.Collection:
     return _get_client().get_or_create_collection(
-        name="paper_chunks",
+        name=_collection_name("paper_chunks"),
         embedding_function=_get_ef(),
     )
 
 
 def _claims_col() -> chromadb.Collection:
     return _get_client().get_or_create_collection(
-        name="claims",
+        name=_collection_name("claims"),
         embedding_function=_get_ef(),
     )
 

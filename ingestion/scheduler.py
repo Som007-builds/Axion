@@ -30,8 +30,9 @@ logger = logging.getLogger(__name__)
 
 from config import SCHEDULER_TOPICS, SCHEDULER_INTERVAL_HOURS, SCHEDULER_PAPERS_PER_RUN
 from ingestion.arxiv_client import search_papers, download_pdf
-from agents.reader import process_paper
+from agents.reader import process_paper, is_skipped
 from agents.contradiction import run_contradiction_detection
+from utils import graph_revision
 
 # ─── Module-level state (accessible from UI thread) ──────────
 _scheduler = None
@@ -95,7 +96,7 @@ def _run_ingestion_cycle() -> dict:
     total_papers = 0
     total_claims = 0
 
-    processed_arxiv_ids = []
+    processed_arxiv_ids = []   # papers that actually added claims this run
     for topic in SCHEDULER_TOPICS:
         logger.info(f"  Topic: '{topic}'")
         papers = search_papers(topic, max_results=SCHEDULER_PAPERS_PER_RUN)
@@ -104,11 +105,27 @@ def _run_ingestion_cycle() -> dict:
             try:
                 pdf_path = download_pdf(paper["arxiv_id"])
                 claims_added = process_paper(paper, pdf_path)
+                # A skipped paper added no claims, so it is neither counted as
+                # added nor handed to the contradiction pass: its claims were
+                # judged in a previous run and must not be re-judged.
+                if is_skipped(claims_added):
+                    logger.info(
+                        f"  Skipped {paper['arxiv_id']} ({claims_added!r}) — "
+                        f"not counted as added, no contradiction checks"
+                    )
+                    continue
                 total_papers += 1
                 total_claims += (claims_added or 0)
                 processed_arxiv_ids.append(paper["arxiv_id"])
             except Exception as e:
                 logger.warning(f"  Warning: failed to process {paper['arxiv_id']}: {e}")
+
+    if total_claims > 0:
+        try:
+            new_revision = graph_revision.bump()
+            logger.info(f"  Graph revision advanced to {new_revision} ")
+        except Exception as e:
+            logger.error(f"  Failed to advance the graph revision: {e}")
 
     logger.info(f"  Running contradiction detection on new claims...")
     try:
@@ -254,6 +271,8 @@ def run_custom_ingestion(topic: str, limit: int):
         # 2. Process papers
         progress_tracker.update_status("processing", "Ingesting papers")
 
+        processed_arxiv_ids = []   # papers that actually added claims this run
+        claims_this_run = 0
         for idx, paper in enumerate(papers, start=1):
             arxiv_id = paper["arxiv_id"]
             title = paper["title"]
@@ -269,18 +288,34 @@ def run_custom_ingestion(topic: str, limit: int):
                 claims_added = process_paper(paper, pdf_path)
 
                 elapsed = time.time() - start_paper_time
+                if is_skipped(claims_added):
+                    # Skipped means not added: no claim count, no contradiction
+                    # checks for the claims a previous run already judged.
+                    progress_tracker.add_log(
+                        f"  Skipped [{arxiv_id}] ({claims_added!r}) — already ingested"
+                    )
+                    progress_tracker.skip_paper(elapsed)
+                    continue
                 progress_tracker.finish_paper(elapsed, claims_added or 0)
+                claims_this_run += (claims_added or 0)
+                processed_arxiv_ids.append(arxiv_id)
             except Exception as e:
                 progress_tracker.add_log(f"Error processing paper {arxiv_id}: {str(e)}")
                 progress_tracker.finish_paper(time.time() - start_paper_time, 0)
+
+        # A skipped-only run inserted nothing, so the revision must not move.
+        if claims_this_run > 0:
+            try:
+                graph_revision.bump()
+            except Exception as e:
+                logger.error(f"Failed to advance the graph revision: {e}")
 
         # 3. Contradiction Detection
         progress_tracker.update_status("contradiction", "Detecting contradictions")
         progress_tracker.add_log("Running Contradiction Agent...")
         try:
-            # Query Neo4j for claims matching the processed papers to focus checks
+            # Query Neo4j for the claims this run actually inserted.
             from graph.neo4j_client import run_query
-            processed_arxiv_ids = [p["arxiv_id"] for p in papers]
             res = run_query("""
                 MATCH (c:Claim)-[:EXTRACTED_FROM]->(p:Paper)
                 WHERE p.arxiv_id IN $arxiv_ids

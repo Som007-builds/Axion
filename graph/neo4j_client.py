@@ -4,7 +4,7 @@ Neo4j driver singleton.
 Import get_driver() wherever you need a session.
 """
 from neo4j import GraphDatabase
-from config import NEO4J_URI, NEO4J_USER, NEO4J_PASSWORD
+from config import NEO4J_URI, NEO4J_USER, NEO4J_PASSWORD, NEO4J_DATABASE
 
 _driver = None
 
@@ -32,7 +32,7 @@ def run_query(cypher: str, params: dict = None) -> list:
     Use for READ queries.
     """
     driver = get_driver()
-    with driver.session() as session:
+    with driver.session(database=NEO4J_DATABASE) as session:
         result = session.run(cypher, params or {})
         return [record.data() for record in result]
 
@@ -43,7 +43,7 @@ def run_write(cypher: str, params: dict = None) -> list:
     Use for CREATE / MERGE / SET queries.
     """
     driver = get_driver()
-    with driver.session() as session:
+    with driver.session(database=NEO4J_DATABASE) as session:
         result = session.execute_write(
             lambda tx: list(tx.run(cypher, params or {}))
         )

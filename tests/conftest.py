@@ -16,3 +16,11 @@ def _reset_llm_cooldowns():
     llm.reset_cooldowns()
     yield
     llm.reset_cooldowns()
+
+
+@pytest.fixture(autouse=True)
+def _disable_qa_cache_by_default(monkeypatch):
+    """Keep existing coordinator tests hermetic; cache tests opt back in."""
+    import config
+
+    monkeypatch.setattr(config, "QA_CACHE_ENABLED", False)

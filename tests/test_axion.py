@@ -872,6 +872,27 @@ class TestIsTemporalQuestion:
         assert not _is_temporal_question("What is chain of thought prompting?")
         assert not _is_temporal_question("How does attention work in transformers?")
 
+    def test_bare_has_have_now_and_years_do_not_fire(self):
+        from agents.coordinator_v2 import _is_temporal_question
+
+        assert not _is_temporal_question(
+            "what has the literature found about chain of thought"
+        )
+        assert not _is_temporal_question("what have papers reported about scaling")
+        assert not _is_temporal_question("what now works for instruction tuning")
+        assert not _is_temporal_question("chain of thought results 2024")
+
+    def test_genuine_temporal_phrasing_fires(self):
+        from agents.coordinator_v2 import _is_temporal_question
+
+        assert _is_temporal_question(
+            "how has consensus changed since 2024"
+        )
+        assert _is_temporal_question(
+            "how did the consensus evolve between 2021 and 2024"
+        )
+        assert _is_temporal_question("what is the latest trend in RLHF")
+
 
 class TestCoordinatorRun:
     """Integration tests for coordinator_v2.run() with all I/O mocked."""
@@ -934,20 +955,24 @@ class TestCoordinatorRun:
         assert result["iterations"] == 2
         assert mock_ret.call_count == 2
 
-    def test_run_respects_max_iterations(self):
-        """Should never exceed MAX_ITERATIONS even if reflector always says insufficient."""
+    def test_run_respects_max_iterations(self, monkeypatch):
+        """The reflect loop stops at the configured cap, not a third pass."""
+        import agents.coordinator_v2 as coordinator
+
+        monkeypatch.setattr(coordinator, "MAX_ITERATIONS", 2)
         always_insufficient = _mock_reflect_insufficient()
         with patch("agents.coordinator_v2.make_plan", return_value=_mock_plan()), \
              patch("agents.coordinator_v2._retrieve",
-                   return_value=_mock_retrieve_result()), \
-             patch("agents.coordinator_v2.reflect", return_value=always_insufficient), \
+                   return_value=_mock_retrieve_result()) as retrieve, \
+             patch("agents.coordinator_v2.reflect", return_value=always_insufficient) as reflect, \
              patch("agents.coordinator_v2.synthesize",
                    return_value=_mock_synthesize_result()), \
              patch("agents.coordinator_v2._get_temporal_context", return_value=""):
             from agents.coordinator_v2 import run
-            from agents.coordinator_v2 import MAX_ITERATIONS
             result = run("test", verbose=False)
-        assert result["iterations"] <= MAX_ITERATIONS
+        assert result["iterations"] == 2
+        assert reflect.call_count == 2
+        assert retrieve.call_count == 2
 
     def test_run_reflection_log_populated(self):
         patches = self._patch_all()

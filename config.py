@@ -131,7 +131,11 @@ BASE_DIR = Path(__file__).parent
 DATA_DIR = BASE_DIR / "data"
 DB_PATH = DATA_DIR / "db" / "axion.db"
 PAPERS_DIR = DATA_DIR / "papers"
-CHROMA_DIR = DATA_DIR / "db" / "chroma"
+CHROMA_DIR = Path(os.getenv("CHROMA_DIR") or str(DATA_DIR / "db" / "chroma"))
+# Optional prefix for every Chroma collection. Empty preserves the historical
+# names exactly; a deployment sets e.g. CHROMA_PREFIX="corpus_a_" to isolate
+# its vectors inside a shared Chroma directory.
+CHROMA_PREFIX = os.getenv("CHROMA_PREFIX", "").strip()
 
 # ─── Embeddings ──────────────────────────────────────────────
 EMBEDDING_MODEL = "all-MiniLM-L6-v2"
@@ -168,6 +172,9 @@ NEO4J_URI = os.getenv("NEO4J_URI", "bolt://localhost:7887")
 NEO4J_USER = os.getenv("NEO4J_USERNAME", os.getenv("NEO4J_USER", "neo4j"))
 NEO4J_PASSWORD = os.getenv("NEO4J_PASSWORD", "")
 NEO4J_CONTAINER_NAME = os.getenv("NEO4J_CONTAINER_NAME", "axion_neo4j")
+# Unset/empty keeps the driver default database, which is exactly what
+# today's driver.session() call uses. Set it to pin a named database.
+NEO4J_DATABASE = os.getenv("NEO4J_DATABASE") or None
 
 # ─── API / CORS ──────────────────────────────────────────────
 ALLOWED_ORIGINS = os.getenv("ALLOWED_ORIGINS", "http://localhost:3000,http://localhost:5173").split(",")
@@ -188,7 +195,28 @@ SCHEDULER_TOPICS = [
 ]
 # Narrow topics surface better papers. Add or change as the graph grows.
 
+# ─── Q&A ─────────────────────────────────────────────────────
+# Maximum retrieve→reflect iterations for one research question. Two keeps the
+# planner/retriever/reflector fan-out bounded while still allowing one query
+# refinement. Set higher only with a matching cost budget.
+QA_MAX_ITERATIONS = int(os.getenv("QA_MAX_ITERATIONS", "2"))
+
+# Cache the plan and final report in the content-cache store, keyed by question
+# + corpus identity + graph revision. A skipped-only ingestion does not move the
+# revision, so cached answers stay valid; any run that inserts claims does.
+QA_CACHE_ENABLED = os.getenv("QA_CACHE_ENABLED", "true").lower() == "true"
+
 # ─── Job queue ───────────────────────────────────────────────
+# Explicit backend selector: "rq" or "inline". Empty means auto (today's
+# behaviour): use RQ when Redis is reachable, otherwise in-process threads.
+# With "rq", an unreachable Redis is a submit error, never a silent downgrade
+# to inline execution. The resolved mode is logged at startup.
+JOB_BACKEND = os.getenv("JOB_BACKEND", "").strip().lower()
+if JOB_BACKEND not in ("", "rq", "inline"):
+    raise ValueError(
+        f"JOB_BACKEND must be \"rq\", \"inline\", or empty (got {JOB_BACKEND!r})"
+    )
+
 # Redis URL for the durable job queue (RQ) and cross-process job/progress
 # state. When empty the API falls back to an in-process thread backend: the
 # same job API, but jobs are lost on restart and state is per-process.

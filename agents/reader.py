@@ -30,6 +30,7 @@ from graph.neo4j_queries import insert_paper, insert_claim, get_paper_by_arxiv_i
 from graph.neo4j_client import run_write
 from embeddings.store import add_claim, add_chunk
 from utils.llm_parser import normalize_claim_output
+from utils.claim_verification import SpanLedger
 from utils.logger import get_logger, trace_agent
 
 logger = get_logger(__name__)
@@ -166,6 +167,9 @@ def process_paper(paper_meta: dict, pdf_path: Path) -> int:
     target_sections = ["Abstract", "Introduction", "Results",
                        "Experiments", "Conclusion", "preamble"]
     claims_extracted = 0
+    claims_dropped = 0
+    # Step 5 Phase 1b: one span may evidence at most one claim per paper.
+    span_ledger = SpanLedger()
 
     for section_name in target_sections:
         if section_name not in sections:
@@ -208,12 +212,17 @@ def process_paper(paper_meta: dict, pdf_path: Path) -> int:
                     confidence=confidence_val,
                     paper_year=paper_year,
                     structured=structured if structured else None,
+                    # the exact text the extractor was given: the gate checks against it
+                    section_text=sections[section_name],
+                    span_ledger=span_ledger,
                 )
             except Exception as e:
                 logger.warning(f"  [reader] Neo4j insert failed for claim: {e}")
                 continue
 
             if claim_id is None:
+                # Step 5 Phase 1b: the verification gate dropped this claim.
+                claims_dropped += 1
                 continue
 
             # Phase 6 / Phase 7: stamp base_confidence + evidence_span at birth
@@ -239,5 +248,10 @@ def process_paper(paper_meta: dict, pdf_path: Path) -> int:
 
             claims_extracted += 1
 
-    logger.info(f"  Extracted {claims_extracted} claims total")
+    if claims_dropped:
+        logger.warning(
+            f"  [reader] Verification gate dropped {claims_dropped} claim(s) "
+            f"(no source-verified evidence_span)."
+        )
+    logger.info(f"  Extracted {claims_extracted} claims total ({claims_dropped} dropped)")
     return claims_extracted

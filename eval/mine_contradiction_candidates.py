@@ -71,7 +71,7 @@ from neo4j import GraphDatabase
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from config import NEO4J_PASSWORD, NEO4J_URI, NEO4J_USER  # noqa: E402
+from config import NEO4J_DATABASE, NEO4J_PASSWORD, NEO4J_URI, NEO4J_USER  # noqa: E402
 
 EVAL_DIR = Path(__file__).resolve().parent
 DATA_DIR = EVAL_DIR / "Data"
@@ -377,7 +377,7 @@ def load_graph_claims() -> tuple[list[dict], dict, dict]:
         raise SystemExit(2)
 
     coverage = {"subject": 0, "metric": 0, "both": 0, "direction": 0}
-    with driver.session() as session:
+    with driver.session(database=NEO4J_DATABASE) as session:
         total = session.run("MATCH (c:Claim) RETURN count(c) AS n").single()["n"]
         print(f"[mine] claims in graph: {total}")
         claims: list[dict] = []

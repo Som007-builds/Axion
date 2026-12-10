@@ -174,10 +174,10 @@ def test_every_gap_has_a_related_to_edge():
 def test_chroma_paper_year_is_int():
     import chromadb
 
-    from config import CHROMA_DIR
+    from config import CHROMA_DIR, CHROMA_PREFIX
 
     client = chromadb.PersistentClient(path=str(CHROMA_DIR))
-    col = client.get_collection("claims")
+    col = client.get_collection(f"{CHROMA_PREFIX}claims")
     metadatas = col.get(include=["metadatas"]).get("metadatas", [])
 
     string_years = [

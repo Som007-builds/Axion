@@ -131,7 +131,11 @@ BASE_DIR = Path(__file__).parent
 DATA_DIR = BASE_DIR / "data"
 DB_PATH = DATA_DIR / "db" / "axion.db"
 PAPERS_DIR = DATA_DIR / "papers"
-CHROMA_DIR = DATA_DIR / "db" / "chroma"
+CHROMA_DIR = Path(os.getenv("CHROMA_DIR") or str(DATA_DIR / "db" / "chroma"))
+# Optional prefix for every Chroma collection. Empty preserves the historical
+# names exactly; a deployment sets e.g. CHROMA_PREFIX="corpus_a_" to isolate
+# its vectors inside a shared Chroma directory.
+CHROMA_PREFIX = os.getenv("CHROMA_PREFIX", "").strip()
 
 # ─── Embeddings ──────────────────────────────────────────────
 EMBEDDING_MODEL = "all-MiniLM-L6-v2"
@@ -168,6 +172,9 @@ NEO4J_URI = os.getenv("NEO4J_URI", "bolt://localhost:7887")
 NEO4J_USER = os.getenv("NEO4J_USERNAME", os.getenv("NEO4J_USER", "neo4j"))
 NEO4J_PASSWORD = os.getenv("NEO4J_PASSWORD", "")
 NEO4J_CONTAINER_NAME = os.getenv("NEO4J_CONTAINER_NAME", "axion_neo4j")
+# Unset/empty keeps the driver default database, which is exactly what
+# today's driver.session() call uses. Set it to pin a named database.
+NEO4J_DATABASE = os.getenv("NEO4J_DATABASE") or None
 
 # ─── API / CORS ──────────────────────────────────────────────
 ALLOWED_ORIGINS = os.getenv("ALLOWED_ORIGINS", "http://localhost:3000,http://localhost:5173").split(",")

@@ -8,13 +8,13 @@ Usage:
 """
 import chromadb
 from chromadb.utils import embedding_functions
-from config import CHROMA_DIR, EMBEDDING_MODEL
+from config import CHROMA_DIR, CHROMA_PREFIX, EMBEDDING_MODEL
 
 
 def run():
     client = chromadb.PersistentClient(path=str(CHROMA_DIR))
     ef = embedding_functions.SentenceTransformerEmbeddingFunction(model_name=EMBEDDING_MODEL)
-    claims_col = client.get_or_create_collection("claims", embedding_function=ef)
+    claims_col = client.get_or_create_collection(f"{CHROMA_PREFIX}claims", embedding_function=ef)
 
     result = claims_col.get(include=["metadatas"])
     all_ids = result["ids"]

@@ -9,6 +9,13 @@ Phase 3 upgrades:
   - Per-call timing via LLMCallTimer
   - Metrics integration (rate_limit_events, call latency)
   - Improved rate-limit detection covering all three provider error formats
+
+Step 2, Lever 4:
+  - Per-stage routing table (config.LLM_ROUTING): one primary lane, today's
+    transport fallback lanes, and an optional escalation lane.
+  - A stage may retry ONCE on its escalation lane when the primary response
+    trips a deterministic output trigger (empty / unparseable / schema
+    violation). The escalated row carries parent_call_id + escalation_reason.
 """
 
 from __future__ import annotations
@@ -18,6 +25,7 @@ import logging
 import random
 import threading
 import time
+from typing import Callable
 
 import config
 from config import (
@@ -61,7 +69,7 @@ _usage_local = threading.local()
 # metrics.llm_calls_total counts *billable attempts* (a retried attempt that
 # later succeeds is counted once, at the success), and the ledger writes a row at
 # exactly those points, so the two numbers are directly comparable.
-_router_stats = {"invocations": 0, "attempts": 0, "retries": 0}
+_router_stats = {"invocations": 0, "attempts": 0, "retries": 0, "cache_hits": 0}
 
 
 def _capture_usage(
@@ -93,6 +101,53 @@ def _take_usage() -> dict | None:
     return usage
 
 
+def _peek_usage() -> dict | None:
+    """Read the parked usage without clearing it (cache store needs tokens)."""
+    return getattr(_usage_local, "value", None)
+
+
+# ─── Stage routing (Step 2, Lever 4) ─────────────────────────────────────────
+
+def _lane_provider(lane: str) -> str:
+    """Validate one "provider:model" routing lane and return its provider.
+
+    The router binds model ids per provider (config.LLM_MODELS), so a lane may
+    name a model but cannot override what the provider actually serves. A lane
+    that disagrees with the provider's configured model is a config bug and
+    fails before any provider call rather than silently using the wrong model.
+    """
+    provider, sep, model = str(lane).partition(":")
+    provider, model = provider.strip(), model.strip()
+    if not sep or not provider or not model:
+        raise ValueError(f"routing lane {lane!r} must be 'provider:model'")
+    configured = _MODELS.get(provider)
+    if configured is None:
+        raise ValueError(
+            f"routing lane {lane!r} names unknown provider {provider!r}"
+        )
+    if model != configured:
+        raise ValueError(
+            f"routing lane {lane!r} names model {model!r}, but {provider} is "
+            f"configured for {configured!r}; change that provider's model "
+            f"constant or route to a provider that serves the model"
+        )
+    return provider
+
+
+def _stage_policy(stage: str | None) -> dict | None:
+    """The live routing policy for `stage`, or None for the shipped default.
+
+    While config.LLM_ROUTING still equals the shipped table, the router keeps
+    today's provider-chain code path. Only replacing the table (a run opting
+    in) activates per-stage primary/fallback lanes and escalation.
+    """
+    table = getattr(config, "LLM_ROUTING", None)
+    default = getattr(config, "DEFAULT_LLM_ROUTING", None)
+    if not table or not default or table == default:
+        return None
+    return table.get(stage or "")
+
+
 def _caller_module() -> str | None:
     """First module outside the router — identifies call sites without a tag."""
     frame = inspect.currentframe()
@@ -117,6 +172,8 @@ def _record_ledger(
     ok: bool,
     error: str | None = None,
     parent_call_id: int | None = None,
+    escalation_reason: str | None = None,
+    cache_hit: bool = False,
 ) -> int | None:
     """The single ledger hook: one row per billable attempt.
 
@@ -140,10 +197,59 @@ def _record_ledger(
             ok=ok,
             error=error,
             parent_call_id=parent_call_id,
+            escalation_reason=escalation_reason,
+            cache_hit=cache_hit,
         )
     except Exception as exc:  # noqa: BLE001
         logger.error(f"[llm] cost ledger hook failed ({exc})")
         return None
+
+
+def _content_cache_lookup(
+    stage: str,
+    template_version: str,
+    prompt: str,
+    providers: list[str],
+) -> tuple[str, str, dict] | None:
+    """First stored response for (stage, model, version, prompt), or None."""
+    try:
+        from utils import llm_cache
+
+        for provider in providers:
+            model = _MODELS.get(provider, provider)
+            entry = llm_cache.get_content_cached(
+                stage, model, template_version, prompt
+            )
+            if entry is not None:
+                return provider, model, entry
+    except Exception as exc:  # noqa: BLE001 - cache must never break a call
+        logger.warning(f"[llm] content cache lookup failed ({exc})")
+    return None
+
+
+def _content_cache_store(
+    stage: str,
+    template_version: str,
+    prompt: str,
+    provider: str,
+    response: str,
+    usage: dict | None,
+) -> None:
+    """Store a successful response so a repeat of this exact input is a hit."""
+    try:
+        from utils import llm_cache
+
+        llm_cache.set_content_cached(
+            stage=stage,
+            model=_MODELS.get(provider, provider),
+            template_version=template_version,
+            prompt=prompt,
+            response=response,
+            prompt_tokens=int((usage or {}).get("prompt_tokens") or 0),
+            completion_tokens=int((usage or {}).get("completion_tokens") or 0),
+        )
+    except Exception as exc:  # noqa: BLE001 - cache must never break a call
+        logger.warning(f"[llm] content cache store failed ({exc})")
 
 
 def router_stats() -> dict:
@@ -313,6 +419,13 @@ def call_llm(
     max_tokens: int = 1500,
     retries: int = 5,
     context: str = "",
+    stage: str | None = None,
+    template_version: str = "v1",
+    *,
+    providers: list[str] | tuple[str, ...] | None = None,
+    parent_call_id: int | None = None,
+    escalation_reason: str | None = None,
+    trigger_check: Callable[[str], str | None] | None = None,
 ) -> str:
     """
     Route a prompt through the configured LLM provider chain.
@@ -322,6 +435,20 @@ def call_llm(
         max_tokens: Maximum tokens for the response.
         retries:    How many times to retry per provider before moving to the next.
         context:    Optional tag for log messages (e.g. "reader.extract_claims").
+        stage:      Cache/ledger stage override; resolved from context/caller
+                    when omitted (see utils.cost_ledger.resolve_stage_call_site).
+        template_version: Bump when a prompt template changes, so the content
+                    cache misses instead of serving a stale answer.
+        providers:  Explicit `"provider:model"` lanes for this call. Used by the
+                    one-shot escalation path; when omitted the stage's routing
+                    policy (or today's chain) picks the lanes.
+        parent_call_id: Ledger id of the attempt that caused this call. Set by
+                    the escalation path; the row records it as its parent.
+        escalation_reason: Machine-readable trigger code for a model escalation.
+                    Also disables any further escalation for this call.
+        trigger_check: Stage-supplied deterministic output classifier. It returns
+                    a trigger code when the response is unusable; the router
+                    then retries the call ONCE on the stage's escalation lane.
 
     Returns:
         The LLM response as a stripped string.
@@ -329,13 +456,20 @@ def call_llm(
     Raises:
         Exception: When all providers in the chain are exhausted after retries.
     """
-    # ── Optional cache lookup ─────────────────────────────────────────────────
-    if LLM_CACHE_ENABLED:
-        from utils.llm_cache import get_cached, set_cached
-        primary = config.LLM_PROVIDER
-        cached = get_cached(primary, prompt)
-        if cached is not None:
-            return cached
+    # The in-process LRU does not write a ledger row, so it is only used when
+    # the SQLite content cache (which does account each hit) is off.
+    use_sqlite_cache = bool(config.LLM_CACHE_SQLITE_ENABLED)
+
+    tag = f"[llm:{context}]" if context else "[llm]"
+    try:
+        from utils import cost_ledger as _ledger
+        resolved_stage, resolved_call_site = _ledger.resolve_stage_call_site(
+            context, _caller_module()
+        )
+    except Exception:  # noqa: BLE001 - accounting/caching must never break a call
+        resolved_stage, resolved_call_site = (context or "unknown"), "unknown"
+    if stage:
+        resolved_stage = stage
 
     # ── Metrics import (lazy, won't fail if metrics module unavailable) ───────
     try:
@@ -343,13 +477,31 @@ def call_llm(
     except Exception:
         _metrics = None
 
-    tag = f"[llm:{context}]" if context else "[llm]"
+    # ── Provider chain: explicit lanes, stage policy, else today's chain ──────
+    policy = _stage_policy(resolved_stage)
+    if providers is not None:
+        chain = [_lane_provider(lane) for lane in providers]
+    elif policy is not None:
+        chain = [_lane_provider(policy["primary"])]
+        chain.extend(_lane_provider(lane) for lane in (policy.get("fallback") or ()))
+        # Validate the escalation lane up front: a config typo must fail this
+        # call before any provider is billed, not surface later as a transport
+        # failure attributed to the primary attempt.
+        if policy.get("escalation"):
+            _lane_provider(policy["escalation"])
+    else:
+        # Today's exact path: primary first, then the rest of the chain.
+        primary = config.LLM_PROVIDER
+        chain = list(LLM_PROVIDER_CHAIN) if LLM_PROVIDER_CHAIN else [primary]
+        if primary not in chain:
+            chain.insert(0, primary)
 
-    # Build the provider list: primary first, then remaining from chain
-    primary = config.LLM_PROVIDER
-    chain = list(LLM_PROVIDER_CHAIN) if LLM_PROVIDER_CHAIN else [primary]
-    if primary not in chain:
-        chain.insert(0, primary)
+    # ── Optional in-process cache lookup (keyed on the first lane) ────────────
+    if LLM_CACHE_ENABLED and not use_sqlite_cache:
+        from utils.llm_cache import get_cached, set_cached
+        cached = get_cached(_MODELS.get(chain[0], chain[0]), prompt)
+        if cached is not None:
+            return cached
 
     last_error: Exception | None = None
 
@@ -357,7 +509,8 @@ def call_llm(
     # attempt (so a fallback can record what caused it) and the model actually
     # used, which is per provider rather than per chain.
     _router_stats["invocations"] += 1
-    parent_row_id: int | None = None
+    # An escalated call starts its parent chain at the primary attempt's row.
+    parent_row_id: int | None = parent_call_id
 
     # Skip providers that are in a post-failure cooldown — unless that would
     # leave nothing to try, in which case run the chain as-is (better a slow
@@ -368,6 +521,37 @@ def call_llm(
     elif len(active_chain) < len(chain):
         skipped = [p for p in chain if p not in active_chain]
         logger.info(f"{tag} Skipping {skipped} (in cooldown after a recent failure).")
+
+    # ── Content-addressed cache lookup ────────────────────────────────────────
+    # A hit is not a provider call: it returns the stored response and writes
+    # one audit row with cache_hit=1, cost 0, and the would-have-been tokens
+    # recorded as saved rather than spent.
+    if use_sqlite_cache:
+        hit = _content_cache_lookup(resolved_stage, template_version, prompt, active_chain)
+        if hit is not None:
+            hit_provider, hit_model, entry = hit
+            _router_stats["cache_hits"] += 1
+            logger.info(
+                f"{tag} Cache hit for stage={resolved_stage!r} "
+                f"model={hit_model!r} — provider call skipped."
+            )
+            _capture_usage(
+                provider=hit_provider,
+                model=hit_model,
+                prompt_tokens=entry.get("prompt_tokens") or 0,
+                completion_tokens=entry.get("completion_tokens") or 0,
+            )
+            _record_ledger(
+                provider=hit_provider,
+                model=hit_model,
+                context=context,
+                latency_ms=0.0,
+                ok=True,
+                cache_hit=True,
+                parent_call_id=parent_call_id,
+                escalation_reason=escalation_reason,
+            )
+            return entry["response"]
 
     # ── Provider fallback loop ────────────────────────────────────────────────
     for provider in active_chain:
@@ -386,6 +570,7 @@ def call_llm(
                     # An empty completion is a provider failure, not a valid
                     # answer — surface it so the fallback chain can proceed.
                     raise ValueError(f"[{provider}] returned an empty response")
+                usage_snapshot = _peek_usage()
                 elapsed_ms = (time.perf_counter() - t0) * 1000
 
                 logger.debug(
@@ -399,18 +584,58 @@ def call_llm(
                         success=True,
                     )
 
-                _record_ledger(
+                # Evaluate the stage's deterministic output trigger before the
+                # response is cached: a response that trips the trigger must not
+                # be served as a clean cache hit on the next identical prompt.
+                # An escalated call passes trigger_check=None, so a second
+                # trigger failure is returned as-is and fails like today.
+                trigger = None
+                escalation_lane = None
+                if trigger_check is not None and escalation_reason is None:
+                    trigger = trigger_check(result)
+                    configured_lane = (policy or {}).get("escalation")
+                    if (trigger and configured_lane
+                            and trigger in ((policy or {}).get("triggers") or ())):
+                        escalation_lane = configured_lane
+
+                row_id = _record_ledger(
                     provider=provider,
                     model=_MODELS.get(provider, provider),
                     context=context,
                     latency_ms=elapsed_ms,
                     ok=True,
                     parent_call_id=parent_row_id,
+                    escalation_reason=escalation_reason,
                 )
 
-                # ── Cache store ───────────────────────────────────────────────
-                if LLM_CACHE_ENABLED:
-                    set_cached(provider, prompt, result)
+                # ── Cache store (only answers that passed the trigger) ───────
+                if escalation_lane is None:
+                    if LLM_CACHE_ENABLED and not use_sqlite_cache:
+                        set_cached(provider, prompt, result)
+                    elif use_sqlite_cache:
+                        _content_cache_store(
+                            resolved_stage, template_version, prompt, provider, result,
+                            usage_snapshot,
+                        )
+
+                # ── One-shot model escalation ────────────────────────────────
+                if escalation_lane is not None and row_id is not None:
+                    logger.warning(
+                        f"{tag} [{provider}] output tripped {trigger}; "
+                        f"escalating once to {escalation_lane}."
+                    )
+                    return call_llm(
+                        prompt,
+                        max_tokens=max_tokens,
+                        retries=1,
+                        context=context,
+                        stage=resolved_stage,
+                        template_version=template_version,
+                        providers=(escalation_lane,),
+                        parent_call_id=row_id,
+                        escalation_reason=trigger,
+                        trigger_check=None,
+                    )
 
                 return result
 
@@ -463,6 +688,7 @@ def call_llm(
                         ok=False,
                         error=f"{reason} after {retries} attempts: {exc}",
                         parent_call_id=parent_row_id,
+                        escalation_reason=escalation_reason,
                     )
                     last_error = exc
                     _start_cooldown(provider, reason)
@@ -491,6 +717,7 @@ def call_llm(
                         ok=False,
                         error=f"non-retriable error: {exc}",
                         parent_call_id=parent_row_id,
+                        escalation_reason=escalation_reason,
                     )
                     last_error = exc
                     _start_cooldown(provider, "non-retriable error")

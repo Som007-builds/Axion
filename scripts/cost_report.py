@@ -34,6 +34,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import config  # noqa: E402
 from utils import cost_ledger as ledger  # noqa: E402
 
 
@@ -77,7 +78,8 @@ def _footer(run_id: str, totals: dict) -> None:
     print(
         f"quality : {_int(totals.get('failed_calls'))} failed call(s), "
         f"{_int(totals.get('unpriced'))} unpriced (cost_usd NULL), "
-        f"{_int(totals.get('escalated'))} escalation(s)"
+        f"{_int(totals.get('model_escalations'))} model escalation(s) "
+        f"({_int(totals.get('escalated'))} chained attempt(s))"
     )
     if totals.get("unpriced"):
         print("  !! unpriced calls exist - their cost is NOT included above.")
@@ -213,6 +215,40 @@ def cmd_model(run_id: str | None) -> int:
     return 0
 
 
+def _routing_block() -> None:
+    """Print the live routing table and name Gemini's role explicitly.
+
+    The table is live config, not a per-run record: ledger rows show which
+    provider actually answered, but not what policy was in force. Printing the
+    table next to the measured rate keeps both in view. The shipped default
+    keeps Gemini in the fallback slot, so the report labels it last-resort
+    rather than silently presenting it as an equal lane.
+    """
+    table = getattr(config, "LLM_ROUTING", None) or {}
+    default = getattr(config, "DEFAULT_LLM_ROUTING", None)
+    stages = getattr(config, "ROUTING_STAGES", tuple(table))
+    print("routing table (live config; a run opts in by replacing config.LLM_ROUTING):")
+    print(f"  {'stage':<24}{'primary':<26}{'fallback (last-resort)':<26}"
+          f"escalation / triggers")
+    for stage in stages:
+        policy = table.get(stage) or {}
+        primary = str(policy.get("primary") or "-")
+        fallback = ", ".join(
+            str(lane) for lane in (policy.get("fallback") or ())
+        ) or "-"
+        escalation = str(policy.get("escalation") or "-")
+        triggers = ",".join(policy.get("triggers") or ())
+        if triggers:
+            escalation = f"{escalation} [{triggers}]"
+        print(f"  {stage:<24}{primary:<26}{fallback:<26}{escalation}")
+    if default is not None and table == default:
+        print("  default table: gemini is a LAST-RESORT fallback only, never an equal")
+        print("  primary lane (Step 1 measured 39 calls / 2 ok at 20 req/day + 503s).")
+    elif default is not None:
+        print("  !! config.LLM_ROUTING is an opt-in table, not the shipped default.")
+    print("-" * 78)
+
+
 def cmd_escalations(run_id: str | None) -> int:
     run = _resolve_run(run_id)
     if not run:
@@ -225,24 +261,35 @@ def cmd_escalations(run_id: str | None) -> int:
         print(f"no rows for run_id {run}")
         return 1
 
-    print("e = share of calls in the stage whose parent_call_id is non-null")
-    print("    (the call was caused by an earlier failed attempt - e.g. Groq")
-    print("     failing over to Gemini).")
+    _routing_block()
+    print("e = model escalations / primary calls, from ledger rows.")
+    print("    cache hits are excluded from both sides: a hit is not a billable")
+    print("    primary call and trigger-failing responses are never cached.")
     print("-" * 78)
-    print(f"{'stage':<24}{'calls':>7}{'escalated':>11}{'e':>9}")
+    print(f"{'stage':<24}{'primary':>9}{'escalated':>11}{'failed':>8}{'e':>9}")
     print("-" * 78)
     for row in rows:
         print(
-            f"{row['stage']:<24}{_int(row['calls']):>7}"
-            f"{_int(row['escalated']):>11}{row['rate'] * 100:>8.2f}%"
+            f"{row['stage']:<24}{_int(row['primary_calls']):>9}"
+            f"{_int(row['model_escalations']):>11}"
+            f"{_int(row['escalation_failures']):>8}{row['e'] * 100:>8.2f}%"
         )
+    all_primary = sum(int(r["primary_calls"]) for r in rows)
+    all_escalated = sum(int(r["model_escalations"]) for r in rows)
+    all_failed = sum(int(r["escalation_failures"]) for r in rows)
     all_calls = sum(int(r["calls"]) for r in rows)
-    all_escalated = sum(int(r["escalated"]) for r in rows)
-    overall = (all_escalated / all_calls) if all_calls else 0.0
+    chained = sum(int(r["escalated"]) for r in rows)
+    overall = (all_escalated / all_primary) if all_primary else 0.0
+    chained_rate = (chained / all_calls) if all_calls else 0.0
     print("-" * 78)
     print(
-        f"{'ALL STAGES':<24}{_int(all_calls):>7}{_int(all_escalated):>11}"
-        f"{overall * 100:>8.2f}%"
+        f"{'ALL STAGES':<24}{_int(all_primary):>9}{_int(all_escalated):>11}"
+        f"{_int(all_failed):>8}{overall * 100:>8.2f}%"
+    )
+    print(
+        f"chained attempts (any parent_call_id): {_int(chained)} / "
+        f"{_int(all_calls)} calls ({chained_rate * 100:.2f}%) - transport "
+        f"fallbacks + model escalations"
     )
     _footer(run, totals)
     return 0

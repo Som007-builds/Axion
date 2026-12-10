@@ -349,16 +349,23 @@ curl http://localhost:8000/api/jobs/<job_id> -H "X-API-Key: $AXION_API_KEY"
 | Groq model | `openai/gpt-oss-20b` (reasoning models run with `reasoning_effort=low`) |
 | Gemini model | `gemini-3.8-flash` with `GEMINI_THINKING_BUDGET=0` (Gemini 3.x otherwise burns ~110–130 hidden thought tokens per call) |
 | Transient errors | retried on a short schedule (2 s / 5 s / 10 s) |
-| Rate limits | fall through to the next provider |
+| Rate limits | retried on the **same** provider first (5 attempts at 5 s / 15 s / 45 s / 120 s / 300 s), then fall through to the next provider |
 | Hard failures | provider is **benched** for `LLM_PROVIDER_COOLDOWN_SECONDS` (300 s), so a dead provider does not cost retry time on every call |
 | Cache | optional in-process `LLM_CACHE_ENABLED` (default off) |
 | Observable via | `/api/metrics` (calls, tokens, timings) and structured logs |
 
 If **every** provider is unavailable the chain raises
-`All LLM providers exhausted after retries. Chain tried: [...]` → the job fails
-cleanly and the error is logged. This happened during the 2026-10-17
-quota-blocked run. The credentials are configured now and the ablation completed,
-but live quota is not guaranteed; keep a cached path for offline review.
+`All LLM providers exhausted after retries. Chain tried: [...]` → the stage fails
+cleanly, the error is logged and listed under `STAGE FAILURES` in the run summary.
+Free-tier quota, not provider health, is the binding constraint in practice: a full
+pass spends Groq's 200,000 tokens/day and Gemini's 20 requests/day, and both have
+been observed capping out mid-run (2026-10-17). An exhausted attempt still writes a
+ledger row with `ok=0` and `cost_usd=0`, so it is auditable but never billed.
+
+Re-running the same `--run-id … --stages <name>` therefore resumes rather than
+restarts: the stage skips every item that already has an `ok=1` ledger row
+(`item_id` scope), and only the remaining items call the provider. Do not loop a
+rate-limited stage by hand — stop at the wall and resume once quota returns.
 
 ---
 

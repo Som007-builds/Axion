@@ -7,10 +7,18 @@ PHASE 6 CHANGE:
 """
 import json
 import logging
-from config import CONTRADICTION_MAX_DISTANCE
+import re
+
+from config import (
+    CONTRADICTION_MAX_DISTANCE,
+    ESCALATION_EMPTY_RESPONSE,
+    ESCALATION_SCHEMA_VIOLATION,
+    ESCALATION_UNPARSEABLE_OUTPUT,
+)
 from graph.neo4j_queries import get_all_claims, insert_relationship, get_contradictions
 from embeddings.store import find_similar_claims
 from llm import call_llm
+from utils import cost_ledger as ledger
 
 logger = logging.getLogger(__name__)
 
@@ -62,6 +70,10 @@ Return ONLY valid JSON, no other text:
 
 Set "relationship" to CONTRADICTS only when all three booleans are true.
 """
+
+# Bump when the template text above changes: the content cache keys on this, so
+# a prompt edit without a bump would serve stale answers as hits.
+PROMPT_VERSION = "v1"
 
 
 # Statuses reported through the optional ``diagnostics`` out-param of
@@ -122,6 +134,120 @@ def _parse_json_object(raw: str) -> dict | None:
     return None
 
 
+def escalation_trigger(raw: str) -> str | None:
+    """Classify a response into the stage's deterministic escalation trigger.
+
+    These are the signals ``check_pair`` already inspects: an empty
+    completion, JSON that cannot be parsed, or JSON that violates the verdict
+    schema (missing/unknown relationship, or CONTRADICTS without its full
+    decomposition). A valid UNRELATED/SUPPORTS/CONTRADICTS verdict never
+    escalates. No model confidence and no extra LLM judge is involved — the
+    router only retries on a signal the stage has already produced.
+    """
+    if not raw or not raw.strip():
+        return ESCALATION_EMPTY_RESPONSE
+
+    data = _parse_json_object(raw)
+    if data is None:
+        return ESCALATION_UNPARSEABLE_OUTPUT
+    if not isinstance(data, dict) or "relationship" not in data:
+        return ESCALATION_SCHEMA_VIOLATION
+
+    relationship = str(data["relationship"]).strip().upper()
+    if relationship not in (STATUS_UNRELATED, "SUPPORTS", "CONTRADICTS"):
+        return ESCALATION_SCHEMA_VIOLATION
+    if relationship == "CONTRADICTS" and not all(
+        _as_bool(data.get(key)) for key in DECOMPOSITION_KEYS
+    ):
+        return ESCALATION_SCHEMA_VIOLATION
+    return None
+
+
+# ─── Neighbour id resolution ─────────────────────────────────────────────────
+# ChromaDB stores claim embeddings under two id formats:
+#   * claim_<elementId>  — current format: the suffix names a Neo4j claim;
+#   * claim_<int>        — legacy rows migrated from SQLite: the suffix is
+#                          the old integer claim_id, never a Neo4j elementId.
+# Stripping the prefix and keeping only ids already present in the graph
+# silently dropped every legacy neighbour (measured: 1,108 of 5,669 gated
+# pairs in the Step 1 pass). Resolution now recovers the graph node from the
+# embedding's own metadata (claim_id, arxiv_id, section) plus normalised
+# claim text, and callers count whatever still cannot be resolved.
+
+_CLAIM_PREFIX = "claim_"
+_WS_RE = re.compile(r"\s+")
+
+
+def normalise_claim_text(text) -> str:
+    """Collapse whitespace and case so text identity is formatting-blind."""
+    return _WS_RE.sub(" ", str(text or "")).strip().casefold()
+
+
+def _claim_match_key(arxiv_id, section, text) -> tuple[str, str, str]:
+    return (
+        str(arxiv_id or "").strip(),
+        str(section or "").strip(),
+        normalise_claim_text(text),
+    )
+
+
+def build_claim_match_index(all_claims: list[dict]) -> dict[tuple[str, str, str], str]:
+    """Index graph claims by (arxiv_id, section, normalised text) -> claim id.
+
+    Duplicate texts are common (40 groups covering 88 claims at Step 1), so the
+    first id in iteration order wins. Direct elementId resolution is tried
+    before this index, and pairs are deduped by the unordered resolved-id rule
+    at the call site, so the canonical choice never produces a second pair.
+    """
+    index: dict[tuple[str, str, str], str] = {}
+    for claim in all_claims:
+        claim_id = str(claim.get("id", "") or "").strip()
+        key = _claim_match_key(claim.get("arxiv_id"), claim.get("section"),
+                               claim.get("text"))
+        if claim_id and key[0] and key[2]:
+            index.setdefault(key, claim_id)
+    return index
+
+
+def resolve_neighbour_claim_id(
+    neighbour: dict,
+    claims_by_id: dict[str, dict],
+    match_index: dict[tuple[str, str, str], str] | None = None,
+) -> str | None:
+    """Resolve a Chroma neighbour to a canonical Neo4j claim id.
+
+    A current-format ``claim_<elementId>`` doc id (or the metadata
+    ``claim_id``) resolves directly when it names a graph claim. A legacy
+    ``claim_<int>`` id falls back to the (arxiv_id, section, normalised text)
+    match built from the graph. ``None`` means unresolvable — callers must
+    count it, never skip it silently.
+    """
+    metadata = neighbour.get("metadata") or {}
+    doc_id = str(neighbour.get("doc_id") or "").strip()
+
+    direct_candidates: list[str] = []
+    if doc_id.startswith(_CLAIM_PREFIX):
+        direct_candidates.append(doc_id[len(_CLAIM_PREFIX):])
+    metadata_claim_id = str(metadata.get("claim_id") or "").strip()
+    if metadata_claim_id and metadata_claim_id not in direct_candidates:
+        direct_candidates.append(metadata_claim_id)
+    for candidate in direct_candidates:
+        if candidate in claims_by_id:
+            return candidate
+
+    if match_index is None:
+        return None
+
+    text = neighbour.get("text")
+    if text is None:
+        text = neighbour.get("document", "")
+    key = _claim_match_key(metadata.get("arxiv_id"), metadata.get("section"),
+                           text)
+    if not key[0] or not key[2]:
+        return None
+    return match_index.get(key)
+
+
 def check_pair(claim_a: dict, claim_b: dict, diagnostics: dict | None = None) -> dict | None:
     """Classify the relationship between two claims.
 
@@ -133,6 +259,11 @@ def check_pair(claim_a: dict, claim_b: dict, diagnostics: dict | None = None) ->
     verdict.
     """
     def _mark(status: str, data: dict | None = None) -> None:
+        # The verdict is only known after the provider call, so attach it to the
+        # ledger row(s) that call already wrote. This is what lets a completed
+        # run be read back as (pair, verdict) without re-judging. No-op outside
+        # a run/item scope (e.g. the eval harness).
+        ledger.record_verdict(status)
         if diagnostics is None:
             return
         diagnostics["status"] = status
@@ -164,7 +295,13 @@ def check_pair(claim_a: dict, claim_b: dict, diagnostics: dict | None = None) ->
         paper_b=claim_b["paper_title"],
     )
 
-    raw = call_llm(prompt, max_tokens=1024)
+    raw = call_llm(
+        prompt,
+        max_tokens=1024,
+        stage="check_pair",
+        template_version=PROMPT_VERSION,
+        trigger_check=escalation_trigger,
+    )
 
     data = _parse_json_object(raw)
     if not isinstance(data, dict) or "relationship" not in data:
@@ -204,33 +341,40 @@ def run_contradiction_detection(limit_to_claim_ids: list[str] = None) -> int:
         logger.info(f"Running contradiction detection on all {len(all_claims)} claims...")
 
     relationships_found = 0
-    pairs_checked = set()
+    pairs_checked: set[tuple[str, str]] = set()
+    claims_by_id = {str(c["id"]): c for c in all_claims}
+    match_index = build_claim_match_index(all_claims)
+    unresolved_neighbours = 0
 
     for claim in target_claims:
         similar = find_similar_claims(claim["text"], n_results=8)
 
         for sim in similar:
-            # Neo4j 5+ returns string elementIds — do NOT cast to int
-            other_claim_id = sim["doc_id"].replace("claim_", "")
+            if sim["distance"] > CONTRADICTION_MAX_DISTANCE:
+                continue
+
+            # Resolve the neighbour to a canonical Neo4j id. Legacy claim_<int>
+            # ids do not name graph nodes; they are matched through the
+            # embedding metadata and normalised text instead of being dropped.
+            other_claim_id = resolve_neighbour_claim_id(sim, claims_by_id, match_index)
+            if other_claim_id is None:
+                unresolved_neighbours += 1
+                continue
 
             # The vector search can return the claim's own embedding; skip it
             # rather than burning an iteration on a guaranteed no-op.
             if other_claim_id == str(claim["id"]):
                 continue
 
-            # Both ids are strings — sorted() is safe
+            # A pair is unique by the unordered pair of RESOLVED ids: the same
+            # neighbour reached under a legacy id and the current elementId
+            # must not be judged twice.
             pair_key = tuple(sorted([str(claim["id"]), other_claim_id]))
             if pair_key in pairs_checked:
                 continue
             pairs_checked.add(pair_key)
 
-            if sim["distance"] > CONTRADICTION_MAX_DISTANCE:
-                continue
-
-            other_claims = [c for c in all_claims if str(c["id"]) == other_claim_id]
-            if not other_claims:
-                continue
-            other_claim = other_claims[0]
+            other_claim = claims_by_id[other_claim_id]
 
             result = check_pair(claim, other_claim)
             if result is None:
@@ -253,6 +397,12 @@ def run_contradiction_detection(limit_to_claim_ids: list[str] = None) -> int:
                     f"  B: {other_claim['text'][:80]}\n"
                     f"  Reason: {result['explanation']}"
                 )
+
+    if unresolved_neighbours:
+        logger.info(
+            f"  {unresolved_neighbours} gated neighbour id(s) could not be "
+            f"resolved to a Neo4j claim and were counted, not silently dropped."
+        )
 
     logger.info(f"\nDone. Found {relationships_found} relationships.")
 

@@ -1,3 +1,4 @@
+import copy
 import os
 from dotenv import load_dotenv
 from pathlib import Path
@@ -38,6 +39,93 @@ LLM_PROVIDER_COOLDOWN_SECONDS = int(os.getenv("LLM_PROVIDER_COOLDOWN_SECONDS", "
 # for repeated identical prompts, e.g. during dev / repeated contradiction checks)
 LLM_CACHE_ENABLED = os.getenv("LLM_CACHE_ENABLED", "false").lower() == "true"
 
+# Content-addressed SQLite cache for LLM responses (Step 2, Lever 1). Off by
+# default so production behaviour is unchanged. Key = hash of (stage, model,
+# prompt template version, normalised prompt), stored in the ledger DB's own
+# `llm_cache` table — never inside `llm_calls`. A hit returns the stored
+# response and writes an `llm_calls` row with `cache_hit=1`, cost 0, and the
+# would-have-been tokens recorded as saved rather than spent.
+LLM_CACHE_SQLITE_ENABLED = os.getenv(
+    "LLM_CACHE_SQLITE_ENABLED", "false"
+).lower() == "true"
+
+# ─── Model routing (Step 2, Lever 4) ─────────────────────────
+# Per-stage routing policy, keyed by the canonical stage name the router
+# resolves (utils.cost_ledger.STAGES). Each policy is:
+#
+#   primary    one lane, "provider:model" — the stage's first choice
+#   fallback   lanes tried in order only when the primary fails at the
+#              transport level (today's provider chain); they are NOT equal
+#              primary lanes
+#   escalation one lane retried ONCE when the primary response trips one of
+#              the stage's deterministic output triggers; None = no escalation
+#   triggers   machine-readable codes that may fire an escalation; each comes
+#              from a signal the stage already produces (see
+#              agents.contradiction.escalation_trigger), never a model score
+#
+# Shipped default = today: Groq primary, Gemini as the existing last-resort
+# fallback, and no escalation configured. Merging this table changes nothing
+# until a run opts in with a different policy. Step 1 measured Gemini at
+# 39 calls / 2 ok under the free-tier 20-request/day cap and repeated 503s, so
+# it is deliberately a fallback lane here — never an equal primary lane.
+ESCALATION_UNPARSEABLE_OUTPUT = "UNPARSEABLE_OUTPUT"
+ESCALATION_SCHEMA_VIOLATION = "SCHEMA_VIOLATION"
+ESCALATION_EMPTY_RESPONSE = "EMPTY_RESPONSE"
+ESCALATION_TRIGGERS = (
+    ESCALATION_UNPARSEABLE_OUTPUT,
+    ESCALATION_SCHEMA_VIOLATION,
+    ESCALATION_EMPTY_RESPONSE,
+)
+
+LLM_MODELS = {
+    "groq": GROQ_MODEL,
+    "gemini": GEMINI_MODEL,
+    "claude": CLAUDE_MODEL,
+}
+
+# Today's effective chain: LLM_PROVIDER_CHAIN with the configured primary
+# inserted first when it is missing — the same rule llm.call_llm applies.
+_DEFAULT_LANE_CHAIN = (
+    list(LLM_PROVIDER_CHAIN) if LLM_PROVIDER_CHAIN else [LLM_PROVIDER]
+)
+if LLM_PROVIDER not in _DEFAULT_LANE_CHAIN:
+    _DEFAULT_LANE_CHAIN.insert(0, LLM_PROVIDER)
+
+
+def _lane(provider: str) -> str:
+    """One routing lane: the provider plus the model it is configured for."""
+    return f"{provider}:{LLM_MODELS[provider]}"
+
+
+# Keep in sync with utils.cost_ledger.STAGES; tests/test_model_routing.py
+# asserts the two tuples stay identical.
+ROUTING_STAGES = (
+    "extraction",
+    "check_pair",
+    "gap_finder",
+    "planner",
+    "reflector",
+    "synthesizer",
+    "temporal",
+    "experiment_recommender",
+)
+
+LLM_ROUTING: dict[str, dict] = {
+    stage: {
+        "primary": _lane(_DEFAULT_LANE_CHAIN[0]),
+        "fallback": tuple(_lane(p) for p in _DEFAULT_LANE_CHAIN[1:]),
+        "escalation": None,
+        "triggers": (),
+    }
+    for stage in ROUTING_STAGES
+}
+
+# Snapshot of the shipped table. While the live LLM_ROUTING still equals this,
+# the router keeps today's exact provider-chain code path, so the default is
+# byte-identical to the pre-routing behaviour; only an opt-in replacement
+# activates per-stage routing and escalation.
+DEFAULT_LLM_ROUTING = copy.deepcopy(LLM_ROUTING)
+
 # ─── Paths ───────────────────────────────────────────────────
 BASE_DIR = Path(__file__).parent
 DATA_DIR = BASE_DIR / "data"
@@ -64,6 +152,11 @@ MAX_CLAIMS_PER_PAPER = 8
 # nearest neighbour for ~96% of claims while dropping ~45% of the least
 # comparable pairs (and the LLM calls they would have cost).
 CONTRADICTION_MAX_DISTANCE = float(os.getenv("CONTRADICTION_MAX_DISTANCE", "0.35"))
+
+# Bounded concurrency for check_pair (Step 2, Lever 3). Groq/Gemini standard
+# endpoints take one prompt per call, so this is request coalescing, not
+# batching: it cuts wall-clock, not tokens. 1 = sequential (today's behaviour).
+CHECK_PAIR_CONCURRENCY = max(1, int(os.getenv("CHECK_PAIR_CONCURRENCY", "1")))
 
 # Deprecated alias kept so older configs/tests keep importing successfully.
 CONTRADICTION_THRESHOLD = CONTRADICTION_MAX_DISTANCE

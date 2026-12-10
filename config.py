@@ -195,6 +195,12 @@ SCHEDULER_TOPICS = [
 ]
 # Narrow topics surface better papers. Add or change as the graph grows.
 
+# ─── Q&A ─────────────────────────────────────────────────────
+# Maximum retrieve→reflect iterations for one research question. Two keeps the
+# planner/retriever/reflector fan-out bounded while still allowing one query
+# refinement. Set higher only with a matching cost budget.
+QA_MAX_ITERATIONS = int(os.getenv("QA_MAX_ITERATIONS", "2"))
+
 # ─── Job queue ───────────────────────────────────────────────
 # Explicit backend selector: "rq" or "inline". Empty means auto (today's
 # behaviour): use RQ when Redis is reachable, otherwise in-process threads.

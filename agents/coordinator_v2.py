@@ -10,9 +10,12 @@ Architecture:
      - If not → refine query, loop back to Retriever
   4. Synthesizer: writes final cited report
 
-Max iterations: 3
+Max iterations: config.QA_MAX_ITERATIONS (default 2).
 """
 
+import re
+
+import config
 from agents.planner import make_plan
 from agents.reflector import reflect
 from agents.synthesizer import synthesize, format_report
@@ -24,17 +27,32 @@ import logging
 
 logger = logging.getLogger(__name__)
 
-MAX_ITERATIONS = 3
+MAX_ITERATIONS = config.QA_MAX_ITERATIONS
 
+# Phrase-level temporal signals. Bare "has", "have", "now", and bare years are
+# deliberately absent: they match ordinary research questions and used to fire
+# the expensive temporal fan-out on almost everything.
 TEMPORAL_KEYWORDS = [
-    "changed", "evolved", "shifting", "still", "anymore", "recent",
-    "latest", "trend", "history", "over time", "previously", "used to",
-    "now", "currently", "has", "have", "2023", "2024", "2025"
+    "changed since", "changed over", "consensus changed", "evolved",
+    "evolving", "shifting", "shifted", "over time", "over the years",
+    "recent years", "in recent", "recently", "latest", "trend", "history",
+    "previously", "used to", "anymore", "still true", "still the",
+    "currently",
 ]
+
+# A year is temporal only as part of a comparison/phrase ("since 2024",
+# "between 2020 and 2024"), never as a bare number.
+_TEMPORAL_YEAR_RE = re.compile(
+    r"\b(?:since|as of|by|between|from|during)\s+(?:19|20)\d{2}\b",
+    re.IGNORECASE,
+)
 
 
 def _is_temporal_question(question: str) -> bool:
-    return any(kw in question.lower() for kw in TEMPORAL_KEYWORDS)
+    lowered = question.lower()
+    return any(kw in lowered for kw in TEMPORAL_KEYWORDS) or bool(
+        _TEMPORAL_YEAR_RE.search(lowered)
+    )
 
 
 def _get_temporal_context(question: str) -> str:

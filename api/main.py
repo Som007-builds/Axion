@@ -13,6 +13,7 @@ from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from typing import Optional
 import secrets
+import uuid
 import config
 
 # Initialize logging configuration using LOG_LEVEL
@@ -140,6 +141,23 @@ def _write_secrets() -> tuple:
 
 def _secret_matches(supplied: Optional[str], expected: tuple) -> bool:
     return bool(supplied) and any(secrets.compare_digest(supplied, e) for e in expected)
+
+
+def request_actor_id(request: Request) -> str:
+    """Identity attached to work submitted by this request.
+
+    The current auth guard validates a shared write secret, not a user, so
+    there is no authenticated identity to record yet. A stable id is generated
+    per request instead; if a future auth dependency sets ``request.state.actor_id``
+    it is used verbatim. Step 8 replaces this fallback with real per-user
+    identity.
+    """
+    actor_id = getattr(request.state, "actor_id", None)
+    if actor_id:
+        return str(actor_id)
+    actor_id = f"session-{uuid.uuid4().hex}"
+    request.state.actor_id = actor_id
+    return actor_id
 
 
 def require_write_access(
@@ -502,7 +520,9 @@ def run_query(body: dict, request: Request, _auth: None = Depends(require_write_
         raise HTTPException(status_code=422, detail="Question must not exceed 500 characters")
 
     from jobs.backend import JOB_QUERY, submit
-    job_id, backend = submit(JOB_QUERY, {"question": question})
+    job_id, backend = submit(
+        JOB_QUERY, {"question": question}, actor_id=request_actor_id(request)
+    )
     return {"job_id": job_id, "status": "queued", "backend": backend}
 
 
@@ -744,7 +764,9 @@ def trigger_ingestion(request: Request, _auth: None = Depends(require_write_acce
     from jobs.backend import JOB_INGESTION, JobConflictError, submit
 
     try:
-        job_id, backend = submit(JOB_INGESTION)
+        job_id, backend = submit(
+            JOB_INGESTION, actor_id=request_actor_id(request)
+        )
     except JobConflictError as exc:
         raise HTTPException(status_code=409, detail=str(exc))
     return {"status": "queued", "job_id": job_id, "backend": backend}
@@ -777,7 +799,10 @@ def trigger_custom_ingestion(
     from jobs.backend import JOB_CUSTOM_INGESTION, JobConflictError, submit
 
     try:
-        job_id, backend = submit(JOB_CUSTOM_INGESTION, {"topic": topic, "limit": limit})
+        job_id, backend = submit(
+            JOB_CUSTOM_INGESTION, {"topic": topic, "limit": limit},
+            actor_id=request_actor_id(request),
+        )
     except JobConflictError as exc:
         raise HTTPException(status_code=409, detail=str(exc))
     return {"status": "queued", "job_id": job_id, "backend": backend}

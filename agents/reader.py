@@ -21,6 +21,7 @@ Phase 9: @trace_agent decorator applied to process_paper() for automatic
 """
 
 import logging
+from enum import IntEnum
 from pathlib import Path
 
 from config import MAX_CLAIMS_PER_PAPER
@@ -34,6 +35,15 @@ from utils.claim_verification import SpanLedger
 from utils.logger import get_logger, trace_agent
 
 logger = get_logger(__name__)
+
+
+class _ReaderOutcome(IntEnum):
+    """Outcomes that are not a positive claim count but stay int-compatible."""
+
+    SKIPPED_EXISTING = 0
+
+
+SKIPPED_EXISTING = _ReaderOutcome.SKIPPED_EXISTING
 
 
 # ─── Extraction Prompt ────────────────────────────────────────────────────────
@@ -120,12 +130,23 @@ def extract_claims_from_section(section_text: str, section_name: str) -> list[di
 def process_paper(paper_meta: dict, pdf_path: Path) -> int:
     """
     Full pipeline: extract text → extract claims → store in Neo4j + ChromaDB.
-    Returns number of claims extracted.
+    Returns number of claims extracted, or SKIPPED_EXISTING when the arXiv id
+    is already in the graph.
 
     Phase 2: per-section fault isolation — a crashed section is skipped.
     Phase 9: @trace_agent provides start / complete / fail timing logging.
     """
     logger.info(f"\nProcessing: {paper_meta['title'][:60]}")
+
+    # 0. Idempotency guard: an existing paper is never extracted twice. This
+    #    sits before every extraction, graph write, and embedding write.
+    existing = get_paper_by_arxiv_id(paper_meta["arxiv_id"])
+    if existing is not None:
+        logger.info(
+            f"  SKIPPED_EXISTING: {paper_meta['arxiv_id']} already in graph — "
+            f"returning without extraction"
+        )
+        return SKIPPED_EXISTING
 
     # Extract paper_year from published date
     paper_year = None

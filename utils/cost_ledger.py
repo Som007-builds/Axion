@@ -194,6 +194,8 @@ CREATE TABLE IF NOT EXISTS llm_calls (
     id                INTEGER PRIMARY KEY AUTOINCREMENT,
     ts                TEXT    NOT NULL,
     run_id            TEXT,
+    request_id        TEXT,   -- API/job request that caused this row
+    actor_id          TEXT,   -- authenticated user or per-request session
     stage             TEXT    NOT NULL,
     call_site         TEXT    NOT NULL,
     provider          TEXT    NOT NULL,
@@ -234,6 +236,10 @@ def _ensure_columns(conn: sqlite3.Connection) -> None:
     columns are created here too, after the column is guaranteed to exist.
     """
     columns = {row["name"] for row in conn.execute("PRAGMA table_info(llm_calls)")}
+    if "request_id" not in columns:
+        conn.execute("ALTER TABLE llm_calls ADD COLUMN request_id TEXT")
+    if "actor_id" not in columns:
+        conn.execute("ALTER TABLE llm_calls ADD COLUMN actor_id TEXT")
     if "item_id" not in columns:
         conn.execute("ALTER TABLE llm_calls ADD COLUMN item_id TEXT")
     if "cache_hit" not in columns:
@@ -320,6 +326,8 @@ def init_db(path: Path | None = None, *, reseed: bool = False) -> Path:
 # concurrent callers cannot leak each other's attribution.
 
 _run_id: ContextVar[str | None] = ContextVar("axion_run_id", default=None)
+_request_id: ContextVar[str | None] = ContextVar("axion_request_id", default=None)
+_actor_id: ContextVar[str | None] = ContextVar("axion_actor_id", default=None)
 _paper_id: ContextVar[str | None] = ContextVar("axion_paper_id", default=None)
 _item_id: ContextVar[str | None] = ContextVar("axion_item_id", default=None)
 _batch_id: ContextVar[str | None] = ContextVar("axion_batch_id", default=None)
@@ -344,6 +352,14 @@ def current_run_id() -> str | None:
     return _run_id.get()
 
 
+def current_request_id() -> str | None:
+    return _request_id.get()
+
+
+def current_actor_id() -> str | None:
+    return _actor_id.get()
+
+
 def current_paper_id() -> str | None:
     return _paper_id.get()
 
@@ -359,6 +375,35 @@ def run_scope(run_id: str) -> Iterator[str]:
         yield run_id
     finally:
         _run_id.reset(token)
+
+
+@contextmanager
+def request_scope(request_id: str | None) -> Iterator[str | None]:
+    """Attribute rows to the API/job request that caused them.
+
+    This is deliberately separate from ``run_scope``: a request id identifies
+    the caller-visible submission, while a run id may span several requests in
+    a batch or cost pass. Rows written outside any request keep it NULL.
+    """
+    token = _request_id.set(request_id)
+    try:
+        yield request_id
+    finally:
+        _request_id.reset(token)
+
+
+@contextmanager
+def actor_scope(actor_id: str | None) -> Iterator[str | None]:
+    """Attribute rows to the authenticated user or per-request session.
+
+    Step 8 will supply a real per-user identity here. Until then the API
+    boundary passes a generated session id; CLI and test rows stay NULL.
+    """
+    token = _actor_id.set(actor_id)
+    try:
+        yield actor_id
+    finally:
+        _actor_id.reset(token)
 
 
 @contextmanager
@@ -540,6 +585,8 @@ def record_llm_call(
     parent_call_id: int | None = None,
     escalation_reason: str | None = None,
     run_id: str | None = None,
+    request_id: str | None = None,
+    actor_id: str | None = None,
     paper_id: str | None = None,
     item_id: str | None = None,
     batch_id: str | None = None,
@@ -592,15 +639,17 @@ def record_llm_call(
             cur = conn.execute(
                 """
                 INSERT INTO llm_calls (
-                    ts, run_id, stage, call_site, provider, model, tier,
-                    prompt_tokens, completion_tokens, cached_tokens, cost_usd,
-                    spend_usd, paper_id, item_id, batch_id, parent_call_id,
+                    ts, run_id, request_id, actor_id, stage, call_site, provider,
+                    model, tier, prompt_tokens, completion_tokens, cached_tokens,
+                    cost_usd, spend_usd, paper_id, item_id, batch_id, parent_call_id,
                     escalation_reason, verdict, latency_ms, ok, cache_hit, error
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
                     run_id if run_id is not None else current_run_id(),
+                    request_id if request_id is not None else current_request_id(),
+                    actor_id if actor_id is not None else current_actor_id(),
                     stage,
                     call_site,
                     provider,

@@ -196,6 +196,16 @@ SCHEDULER_TOPICS = [
 # Narrow topics surface better papers. Add or change as the graph grows.
 
 # ─── Job queue ───────────────────────────────────────────────
+# Explicit backend selector: "rq" or "inline". Empty means auto (today's
+# behaviour): use RQ when Redis is reachable, otherwise in-process threads.
+# With "rq", an unreachable Redis is a submit error, never a silent downgrade
+# to inline execution. The resolved mode is logged at startup.
+JOB_BACKEND = os.getenv("JOB_BACKEND", "").strip().lower()
+if JOB_BACKEND not in ("", "rq", "inline"):
+    raise ValueError(
+        f"JOB_BACKEND must be \"rq\", \"inline\", or empty (got {JOB_BACKEND!r})"
+    )
+
 # Redis URL for the durable job queue (RQ) and cross-process job/progress
 # state. When empty the API falls back to an in-process thread backend: the
 # same job API, but jobs are lost on restart and state is per-process.

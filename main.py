@@ -114,6 +114,9 @@ def main():
     parser.add_argument("--n", type=int, default=10)
     args = parser.parse_args()
 
+    from jobs.backend import startup_maintenance
+    startup_maintenance()
+
     init_neo4j()
 
     if args.mode == "ingest":

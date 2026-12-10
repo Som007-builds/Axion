@@ -8,9 +8,11 @@ in-memory fallback backend — no Redis server required.
 import json
 import sqlite3
 import time
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import pytest
+
+import config
 
 from jobs.store import (
     MemoryJobStore,
@@ -255,6 +257,72 @@ class TestSubmit:
 
         assert backend_name == "rq"
         assert memory_store.get(job_id)["status"] == STATUS_QUEUED
+
+    def test_explicit_rq_with_unreachable_redis_fails_closed(
+        self, memory_store, monkeypatch
+    ):
+        from jobs import backend
+
+        monkeypatch.setattr(config, "JOB_BACKEND", "rq")
+        monkeypatch.setattr("jobs.redis_conn.get_redis", lambda: None)
+        inline = Mock()
+        monkeypatch.setattr(backend._executor, "submit", inline)
+
+        with pytest.raises(backend.JobBackendUnavailable):
+            backend.submit("query", {"question": "q"})
+
+        inline.assert_not_called()
+        assert memory_store.list_recent() == []
+
+    def test_explicit_rq_enqueue_failure_does_not_run_inline(
+        self, memory_store, monkeypatch
+    ):
+        from jobs import backend
+
+        monkeypatch.setattr(config, "JOB_BACKEND", "rq")
+        monkeypatch.setattr("jobs.redis_conn.get_redis", lambda: FakeRedis())
+        monkeypatch.setattr(
+            "rq.Queue", Mock(side_effect=ConnectionError("redis went away"))
+        )
+        inline = Mock()
+        monkeypatch.setattr(backend._executor, "submit", inline)
+
+        with pytest.raises(backend.JobBackendUnavailable):
+            backend.submit("query", {"question": "q"})
+
+        inline.assert_not_called()
+        record = memory_store.list_recent()[0]
+        assert record["status"] == STATUS_FAILED
+        assert "Could not enqueue" in record["error"]
+
+    def test_startup_sweep_fails_orphaned_queued_and_running_jobs(
+        self, memory_store, monkeypatch
+    ):
+        from jobs import backend
+
+        memory_store.create("queued-orphan", "query")
+        memory_store.create("running-orphan", "query")
+        memory_store.update("running-orphan", status=STATUS_RUNNING)
+        memory_store.create("finished-ok", "query")
+        memory_store.update("finished-ok", status=STATUS_COMPLETED)
+
+        assert backend.sweep_orphaned_jobs() == 2
+
+        assert memory_store.get("queued-orphan")["status"] == STATUS_FAILED
+        assert memory_store.get("running-orphan")["status"] == STATUS_FAILED
+        assert "Interrupted" in memory_store.get("queued-orphan")["error"]
+        assert memory_store.get("queued-orphan")["finished_at"] is not None
+        assert memory_store.get("finished-ok")["status"] == STATUS_COMPLETED
+
+    def test_startup_announces_inline_mode_loudly(self, monkeypatch, caplog):
+        from jobs import backend
+
+        monkeypatch.setattr(config, "JOB_BACKEND", "")
+        monkeypatch.setattr(config, "REDIS_URL", "")
+        monkeypatch.setattr("jobs.redis_conn.get_redis", lambda: None)
+
+        assert backend.announce_backend() == "inline"
+        assert "will NOT survive a restart" in caplog.text
 
     def test_rq_enqueue_failure_falls_back_to_inline(self, memory_store, monkeypatch):
         from jobs import backend, tasks

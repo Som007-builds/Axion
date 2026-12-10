@@ -76,17 +76,36 @@ def get_paper_by_content_hash(content_hash: str) -> dict | None:
 
 def insert_claim(paper_id: str, claim_text: str, section: str,
                  confidence: float = 1.0, embedding_id: str = None,
-                 paper_year: int = None, structured: dict = None) -> str:
+                 paper_year: int = None, structured: dict = None,
+                 *, section_text: str | None = None,
+                 span_ledger=None,
+                 verify: bool = True,
+                 sentence_index=None) -> str | None:
     """
-    Insert a claim and link it to its paper.
+    Insert a VERIFIED claim and link it to its paper.
     paper_id is arxiv_id in Neo4j (not SQLite int).
-    Returns the Neo4j elementId string.
+    Returns the Neo4j elementId string, or None when the gate drops the claim.
 
     Phase 4: `structured` dict may contain:
         subject, predicate, object_val, metric, direction, evidence_span, conditions (JSON str)
-    Old callers without `structured` are fully backward-compatible.
+
+    Step 5 Phase 1b -- INSERT-TIME VERIFICATION (utils.claim_verification):
+    every NEW claim must carry an evidence_span that is an exact normalised
+    substring of the section text the extractor was given, whose numeric
+    tokens appear in the span, and whose span is not reused within the paper
+    by an earlier insertion in the same run. `verify=False` is reserved for
+    backfills of already-stored corpus data; it is NOT an option on the
+    extraction path. On a drop this returns None and writes nothing.
+
+    `section_text` is the section string fed to the extractor. When omitted it
+    is loaded from the stored PDF; if that fails the claim is dropped
+    (SECTION_TEXT_UNAVAILABLE) -- the gate never checks what it cannot see.
     """
     import json as _json
+
+    from utils.logger import get_logger
+
+    logger = get_logger(__name__)
 
     # Content identity for idempotent re-insertion. Legacy claims without
     # text_hash remain readable; they simply do not participate in this key.
@@ -125,12 +144,64 @@ def insert_claim(paper_id: str, claim_text: str, section: str,
         elif cond and isinstance(cond, str):
             props["conditions"] = cond
 
+    # Step 5 Phase 1b: nothing is written unless the gate verifies the claim.
+    provenance = {}
+    if verify:
+        from utils.claim_verification import GATE_VERSION, verify_claim
+
+        if section_text is None:
+            from utils.source_text import load_sections
+
+            sections = load_sections(paper_id)
+            section_text = (sections or {}).get(section)
+        if section_text is None:
+            logger.warning(
+                f"[claim-gate] dropped (SECTION_TEXT_UNAVAILABLE) paper={paper_id} "
+                f"section={section!r}"
+            )
+            return None
+        if sentence_index is None:
+            from utils.source_text import sentence_index as _sentence_index
+
+            sentence_index = [s for s in _sentence_index(paper_id) if s.section == section]
+        outcome = verify_claim(
+            paper_id=paper_id,
+            claim_text=claim_text,
+            section=section,
+            evidence_span=props.get("evidence_span"),
+            section_text=section_text,
+            span_ledger=span_ledger,
+            section_sentences=sentence_index,
+            logger=logger,
+        )
+        if not outcome.passed:
+            return None
+        provenance = outcome.provenance
+
     result = run_write("""
         MATCH (p:Paper {arxiv_id: $arxiv_id})
         MERGE (c:Claim {
             arxiv_id:  $arxiv_id,
             section:   $section,
-            text_hash: $text_hash
+            text_hash: $text_hash,
+            section:      $section,
+            confidence:   $confidence,
+            embedding_id: $embedding_id,
+            paper_year:   $paper_year,
+            subject:      $subject,
+            predicate:    $predicate,
+            object_val:   $object_val,
+            metric:       $metric,
+            direction:    $direction,
+            evidence_span: $evidence_span,
+            conditions:   $conditions,
+            evidence_char_start: $evidence_char_start,
+            evidence_char_end:   $evidence_char_end,
+            evidence_sentence_idx: $evidence_sentence_idx,
+            evidence_section_sentence_idx: $evidence_section_sentence_idx,
+            source_text_hash: $source_text_hash,
+            span_verified:    $span_verified,
+            gate_version:     $gate_version
         })
         ON CREATE SET
             c.text:         $text,
@@ -151,8 +222,22 @@ def insert_claim(paper_id: str, claim_text: str, section: str,
         MERGE (c)-[:EXTRACTED_FROM]->(p)
         SET c.claim_id = elementId(c)
         RETURN elementId(c) AS claim_id
-    """, props)
+    """, {**props, **_provenance_props(provenance)})
     return result[0]["claim_id"] if result else None
+
+
+def _provenance_props(provenance: dict) -> dict:
+    """Gate output as Cypher parameters. Unverified inserts set explicit
+    nulls/false rather than leaving an ambiguous missing property."""
+    return {
+        "evidence_char_start": provenance.get("evidence_char_start"),
+        "evidence_char_end": provenance.get("evidence_char_end"),
+        "evidence_sentence_idx": provenance.get("evidence_sentence_idx"),
+        "evidence_section_sentence_idx": provenance.get("evidence_section_sentence_idx"),
+        "source_text_hash": provenance.get("source_text_hash", ""),
+        "span_verified": bool(provenance.get("span_verified", False)),
+        "gate_version": provenance.get("gate_version", ""),
+    }
 
 
 

@@ -1086,12 +1086,26 @@ class TestNeo4jQueries:
         assert result["arxiv_id"] == "2301.00001"
 
     def test_insert_claim_returns_id(self):
+        # verify=False: this covers the plumbing (parameterised CREATE,
+        # returned elementId). The gate itself is tested in test_source_text.
         with patch("graph.neo4j_queries.run_write",
                    return_value=[{"claim_id": "4:abc:123"}]):
             from graph.neo4j_queries import insert_claim
             result = insert_claim("2301.00001", "Test claim", "Results",
-                                  confidence=0.9, paper_year=2023)
+                                  confidence=0.9, paper_year=2023,
+                                  verify=False)
         assert result == "4:abc:123"
+
+    def test_insert_claim_without_verified_span_is_dropped(self):
+        """The gate fails closed: an unverified claim writes nothing at all."""
+        with patch("graph.neo4j_queries.run_write",
+                   return_value=[{"claim_id": "4:abc:123"}]) as write:
+            from graph.neo4j_queries import insert_claim
+            result = insert_claim("2301.00001", "Test claim", "Results",
+                                  section_text="Nothing matching here.",
+                                  structured={"evidence_span": "not in text"})
+        assert result is None
+        write.assert_not_called()
 
     def test_get_all_claims_returns_list(self):
         claims = [{"id": "1", "text": "Claim 1", "section": "Results",

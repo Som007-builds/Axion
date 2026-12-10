@@ -106,11 +106,15 @@ def test_reinserting_the_same_claim_merges_one_node(monkeypatch):
 
     monkeypatch.setattr(neo4j_queries, "run_write", fake_run_write)
 
+    # This test pins the MERGE identity key, not the Step 5 verification gate,
+    # so it inserts with verify=False (the documented backfill path).
     first = neo4j_queries.insert_claim(
-        "2301.00001", "The model improves accuracy by ten points.", "Results"
+        "2301.00001", "The model improves accuracy by ten points.", "Results",
+        verify=False,
     )
     second = neo4j_queries.insert_claim(
-        "2301.00001", "The model improves accuracy by ten points.", "Results"
+        "2301.00001", "The model improves accuracy by ten points.", "Results",
+        verify=False,
     )
 
     assert first == second

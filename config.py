@@ -201,6 +201,11 @@ SCHEDULER_TOPICS = [
 # refinement. Set higher only with a matching cost budget.
 QA_MAX_ITERATIONS = int(os.getenv("QA_MAX_ITERATIONS", "2"))
 
+# Cache the plan and final report in the content-cache store, keyed by question
+# + corpus identity + graph revision. A skipped-only ingestion does not move the
+# revision, so cached answers stay valid; any run that inserts claims does.
+QA_CACHE_ENABLED = os.getenv("QA_CACHE_ENABLED", "true").lower() == "true"
+
 # ─── Job queue ───────────────────────────────────────────────
 # Explicit backend selector: "rq" or "inline". Empty means auto (today's
 # behaviour): use RQ when Redis is reachable, otherwise in-process threads.

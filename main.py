@@ -77,6 +77,13 @@ def ingest(query: str, n: int) -> dict:
 
     summary["elapsed"] = time.time() - start_time
 
+    if summary["total_claims"] > 0:
+        try:
+            from utils import graph_revision
+            graph_revision.bump()
+        except Exception as e:
+            logger.error(f"Failed to advance the graph revision: {e}")
+
     # Phase 9: record ingestion metrics
     try:
         from utils.metrics import metrics

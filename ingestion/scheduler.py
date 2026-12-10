@@ -32,6 +32,7 @@ from config import SCHEDULER_TOPICS, SCHEDULER_INTERVAL_HOURS, SCHEDULER_PAPERS_
 from ingestion.arxiv_client import search_papers, download_pdf
 from agents.reader import process_paper, is_skipped
 from agents.contradiction import run_contradiction_detection
+from utils import graph_revision
 
 # ─── Module-level state (accessible from UI thread) ──────────
 _scheduler = None
@@ -118,6 +119,13 @@ def _run_ingestion_cycle() -> dict:
                 processed_arxiv_ids.append(paper["arxiv_id"])
             except Exception as e:
                 logger.warning(f"  Warning: failed to process {paper['arxiv_id']}: {e}")
+
+    if total_claims > 0:
+        try:
+            new_revision = graph_revision.bump()
+            logger.info(f"  Graph revision advanced to {new_revision} ")
+        except Exception as e:
+            logger.error(f"  Failed to advance the graph revision: {e}")
 
     logger.info(f"  Running contradiction detection on new claims...")
     try:
@@ -264,6 +272,7 @@ def run_custom_ingestion(topic: str, limit: int):
         progress_tracker.update_status("processing", "Ingesting papers")
 
         processed_arxiv_ids = []   # papers that actually added claims this run
+        claims_this_run = 0
         for idx, paper in enumerate(papers, start=1):
             arxiv_id = paper["arxiv_id"]
             title = paper["title"]
@@ -288,10 +297,18 @@ def run_custom_ingestion(topic: str, limit: int):
                     progress_tracker.skip_paper(elapsed)
                     continue
                 progress_tracker.finish_paper(elapsed, claims_added or 0)
+                claims_this_run += (claims_added or 0)
                 processed_arxiv_ids.append(arxiv_id)
             except Exception as e:
                 progress_tracker.add_log(f"Error processing paper {arxiv_id}: {str(e)}")
                 progress_tracker.finish_paper(time.time() - start_paper_time, 0)
+
+        # A skipped-only run inserted nothing, so the revision must not move.
+        if claims_this_run > 0:
+            try:
+                graph_revision.bump()
+            except Exception as e:
+                logger.error(f"Failed to advance the graph revision: {e}")
 
         # 3. Contradiction Detection
         progress_tracker.update_status("contradiction", "Detecting contradictions")

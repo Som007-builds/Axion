@@ -13,6 +13,7 @@ Architecture:
 Max iterations: config.QA_MAX_ITERATIONS (default 2).
 """
 
+import json
 import re
 
 import config
@@ -23,6 +24,7 @@ from agents.temporal import get_consensus_evolution
 from agents.citation import get_weighted_confidence
 from embeddings.store import find_similar_claims
 from graph.neo4j_queries import get_contradictions, get_gaps
+from utils import graph_revision, llm_cache
 import logging
 
 logger = logging.getLogger(__name__)
@@ -73,6 +75,50 @@ def _get_temporal_context(question: str) -> str:
         logger.warning(f"  [Coordinator v2] Temporal context failed: {e}")
 
     return ""
+
+
+QA_CACHE_TEMPLATE_VERSION = "qa-v1"
+QA_CACHE_PLAN_STAGE = "qa_plan"
+QA_CACHE_REPORT_STAGE = "qa_report"
+
+
+def _qa_cache_material(question: str, revision: int) -> str:
+    """Hash material: question + corpus identity + graph revision."""
+    return json.dumps(
+        {
+            "question": " ".join(question.split()),
+            "corpus": graph_revision.corpus_identity(),
+            "revision": int(revision),
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+
+
+def _qa_cache_get(stage: str, material: str):
+    try:
+        entry = llm_cache.get_content_cached(
+            stage, config.GROQ_MODEL, QA_CACHE_TEMPLATE_VERSION, material
+        )
+        if entry is None:
+            return None
+        return json.loads(entry["response"])
+    except Exception as exc:  # noqa: BLE001 - a cache must never break Q&A
+        logger.warning(f"  [Coordinator v2] Q&A cache read failed: {exc}")
+        return None
+
+
+def _qa_cache_set(stage: str, material: str, value) -> None:
+    try:
+        llm_cache.set_content_cached(
+            stage,
+            config.GROQ_MODEL,
+            QA_CACHE_TEMPLATE_VERSION,
+            material,
+            json.dumps(value, default=str),
+        )
+    except Exception as exc:  # noqa: BLE001
+        logger.warning(f"  [Coordinator v2] Q&A cache write failed: {exc}")
 
 
 def _retrieve(query: str, fetch_contradictions: bool, fetch_gaps: bool) -> dict:
@@ -168,11 +214,40 @@ def run(research_question: str, verbose: bool = True) -> dict:
     if verbose:
         logger.info(f"\n{'='*60}\nCoordinator v2 | Question: {research_question}\n{'='*60}")
 
+    # Cache key: question + corpus identity + graph revision. Reading the
+    # revision can fail; in that case the run proceeds with caching disabled
+    # rather than serving a potentially stale answer under a made-up revision.
+    cache_material = None
+    if config.QA_CACHE_ENABLED:
+        try:
+            cache_material = _qa_cache_material(
+                research_question, graph_revision.current()
+            )
+        except Exception as exc:  # noqa: BLE001 - availability over caching
+            logger.warning(f"  [Coordinator v2] Q&A cache disabled: {exc}")
+
+    if cache_material is not None:
+        cached_report = _qa_cache_get(QA_CACHE_REPORT_STAGE, cache_material)
+        if isinstance(cached_report, dict) and cached_report.get("report"):
+            if verbose:
+                logger.info("  [cache] Hit — returning cached plan and report")
+            return cached_report
+
     # ── Step 1: Plan ──────────────────────────────────────────────
     if verbose:
         logger.info("\n[1/4] Planner — deciding retrieval strategy...")
 
-    plan = make_plan(research_question)
+    plan = None
+    if cache_material is not None:
+        cached_plan = _qa_cache_get(QA_CACHE_PLAN_STAGE, cache_material)
+        if isinstance(cached_plan, dict) and cached_plan.get("sub_queries"):
+            plan = cached_plan
+            if verbose:
+                logger.info("  [cache] Plan hit")
+    if plan is None:
+        plan = make_plan(research_question)
+        if cache_material is not None:
+            _qa_cache_set(QA_CACHE_PLAN_STAGE, cache_material, plan)
 
     if verbose:
         logger.info(f"  Sub-queries: {plan['sub_queries']}")
@@ -267,7 +342,7 @@ def run(research_question: str, verbose: bool = True) -> dict:
     if verbose:
         logger.info(f"\n{'='*60}\nReport generated.\n{'='*60}")
 
-    return {
+    output = {
         "report": report,
         "raw": result,
         "iterations": iteration,
@@ -275,3 +350,6 @@ def run(research_question: str, verbose: bool = True) -> dict:
         "reflection_log": log,
         "context": accumulated_context
     }
+    if cache_material is not None:
+        _qa_cache_set(QA_CACHE_REPORT_STAGE, cache_material, output)
+    return output

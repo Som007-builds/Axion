@@ -117,6 +117,13 @@ class IngestionProgressTracker:
             self._add_log(f"  └─ Done: extracted {claims_added} claims")
         self._persist()
 
+    def skip_paper(self, elapsed: float):
+        """Record a paper that was skipped rather than added (no counter moves)."""
+        with self.lock:
+            self.elapsed_per_paper.append(elapsed)
+            self._add_log("  └─ Skipped: no new claims added")
+        self._persist()
+
     def complete(self, contradictions_found: int):
         with self.lock:
             self.status = "completed"

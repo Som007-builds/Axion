@@ -34,7 +34,7 @@ from graph.neo4j_queries import (
 )
 from graph.neo4j_client import run_write
 from embeddings.store import add_claim, add_chunk
-from utils.content_hash import sha256_file
+from utils.content_hash import arxiv_claim_lock, sha256_file
 from utils.llm_parser import normalize_claim_output
 from utils.logger import get_logger, trace_agent
 
@@ -160,6 +160,15 @@ def process_paper(paper_meta: dict, pdf_path: Path) -> int:
     """
     logger.info(f"\nProcessing: {paper_meta['title'][:60]}")
 
+    # The check-then-act sequence below is serialised per arXiv id so two
+    # concurrent calls for the same id produce exactly one extraction and one
+    # skip instead of two extractions racing into the same Paper node.
+    with arxiv_claim_lock(paper_meta["arxiv_id"]):
+        return _process_paper_guarded(paper_meta, pdf_path)
+
+
+def _process_paper_guarded(paper_meta: dict, pdf_path: Path) -> int:
+    """Body of process_paper, run while holding the per-id ingestion lock."""
     # 0. Idempotency guard: an existing paper is never extracted twice. This
     #    sits before every extraction, graph write, and embedding write.
     existing = get_paper_by_arxiv_id(paper_meta["arxiv_id"])

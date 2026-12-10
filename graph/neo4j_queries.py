@@ -5,6 +5,7 @@ Drop-in replacement for graph/queries.py.
 All functions have identical signatures and return formats.
 """
 from graph.neo4j_client import run_query, run_write
+from utils.content_hash import sha256_text
 
 
 # ─────────────────────────────────────────────────────────────
@@ -12,9 +13,13 @@ from graph.neo4j_client import run_query, run_write
 # ─────────────────────────────────────────────────────────────
 
 def insert_paper(arxiv_id: str, title: str, authors: str,
-                 abstract: str, published: str) -> str:
+                 abstract: str, published: str,
+                 content_hash: str = None) -> str:
     """
     Insert or update a paper. Returns arxiv_id (used as primary key in Neo4j).
+
+    content_hash is optional so older callers keep working; when omitted an
+    existing hash is preserved rather than cleared.
     """
     year = None
     if published and len(published) >= 4:
@@ -29,14 +34,16 @@ def insert_paper(arxiv_id: str, title: str, authors: str,
             p.authors = $authors,
             p.abstract = $abstract,
             p.published = $published,
-            p.year = $year
+            p.year = $year,
+            p.content_hash = coalesce($content_hash, p.content_hash)
     """, {
         "arxiv_id": arxiv_id,
         "title": title,
         "authors": authors,
         "abstract": abstract,
         "published": published,
-        "year": year
+        "year": year,
+        "content_hash": content_hash
     })
     return arxiv_id
 
@@ -46,8 +53,20 @@ def get_paper_by_arxiv_id(arxiv_id: str) -> dict | None:
         MATCH (p:Paper {arxiv_id: $arxiv_id})
         RETURN p.arxiv_id AS arxiv_id, p.title AS title,
                p.authors AS authors, p.abstract AS abstract,
-               p.published AS published, p.year AS year
+               p.published AS published, p.year AS year,
+               p.content_hash AS content_hash
     """, {"arxiv_id": arxiv_id})
+    return results[0] if results else None
+
+
+def get_paper_by_content_hash(content_hash: str) -> dict | None:
+    """Return a paper with this exact content hash, if one exists."""
+    results = run_query("""
+        MATCH (p:Paper {content_hash: $content_hash})
+        RETURN p.arxiv_id AS arxiv_id, p.title AS title,
+               p.content_hash AS content_hash
+        LIMIT 1
+    """, {"content_hash": content_hash})
     return results[0] if results else None
 
 
@@ -69,10 +88,15 @@ def insert_claim(paper_id: str, claim_text: str, section: str,
     """
     import json as _json
 
+    # Content identity for idempotent re-insertion. Legacy claims without
+    # text_hash remain readable; they simply do not participate in this key.
+    text_hash = sha256_text(claim_text)
+
     # Build base properties
     props = {
         "arxiv_id":     paper_id,
         "text":         claim_text,
+        "text_hash":    text_hash,
         "section":      section,
         "confidence":   confidence,
         "embedding_id": embedding_id or "",
@@ -103,21 +127,28 @@ def insert_claim(paper_id: str, claim_text: str, section: str,
 
     result = run_write("""
         MATCH (p:Paper {arxiv_id: $arxiv_id})
-        CREATE (c:Claim {
-            text:         $text,
-            section:      $section,
-            confidence:   $confidence,
-            embedding_id: $embedding_id,
-            paper_year:   $paper_year,
-            subject:      $subject,
-            predicate:    $predicate,
-            object_val:   $object_val,
-            metric:       $metric,
-            direction:    $direction,
-            evidence_span: $evidence_span,
-            conditions:   $conditions
+        MERGE (c:Claim {
+            arxiv_id:  $arxiv_id,
+            section:   $section,
+            text_hash: $text_hash
         })
-        CREATE (c)-[:EXTRACTED_FROM]->(p)
+        ON CREATE SET
+            c.text:         $text,
+            c.confidence:   $confidence,
+            c.embedding_id: $embedding_id,
+            c.paper_year:   $paper_year,
+            c.subject:      $subject,
+            c.predicate:    $predicate,
+            c.object_val:   $object_val,
+            c.metric:       $metric,
+            c.direction:    $direction,
+            c.evidence_span: $evidence_span,
+            c.conditions:   $conditions
+        ON MATCH SET
+            c.confidence:   $confidence,
+            c.embedding_id: $embedding_id,
+            c.paper_year:   $paper_year
+        MERGE (c)-[:EXTRACTED_FROM]->(p)
         SET c.claim_id = elementId(c)
         RETURN elementId(c) AS claim_id
     """, props)

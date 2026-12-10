@@ -21,28 +21,50 @@ Phase 9: @trace_agent decorator applied to process_paper() for automatic
 """
 
 import logging
-from enum import IntEnum
 from pathlib import Path
 
 from config import MAX_CLAIMS_PER_PAPER
 from llm import call_llm
 from ingestion.pdf_parser import extract_sections, chunk_text
-from graph.neo4j_queries import insert_paper, insert_claim, get_paper_by_arxiv_id
+from graph.neo4j_queries import (
+    insert_paper,
+    insert_claim,
+    get_paper_by_arxiv_id,
+    get_paper_by_content_hash,
+)
 from graph.neo4j_client import run_write
 from embeddings.store import add_claim, add_chunk
+from utils.content_hash import sha256_file
 from utils.llm_parser import normalize_claim_output
 from utils.logger import get_logger, trace_agent
 
 logger = get_logger(__name__)
 
 
-class _ReaderOutcome(IntEnum):
-    """Outcomes that are not a positive claim count but stay int-compatible."""
+class _SkipOutcome(int):
+    """A distinct zero-valued skip outcome that stays int-compatible.
 
-    SKIPPED_EXISTING = 0
+    Distinct identities matter because two skip reasons must be
+    distinguishable while still being falsey and safe for `claims_added or 0`
+    arithmetic in existing callers.
+    """
+
+    def __new__(cls, outcome: str):
+        obj = int.__new__(cls, 0)
+        obj.outcome = outcome
+        return obj
+
+    def __repr__(self) -> str:
+        return f"<{self.outcome}>"
 
 
-SKIPPED_EXISTING = _ReaderOutcome.SKIPPED_EXISTING
+SKIPPED_EXISTING = _SkipOutcome("SKIPPED_EXISTING")
+SKIPPED_DUPLICATE_CONTENT = _SkipOutcome("SKIPPED_DUPLICATE_CONTENT")
+
+
+def is_skipped(outcome) -> bool:
+    """True for an explicit skip sentinel, not a zero-claim paper."""
+    return isinstance(outcome, _SkipOutcome)
 
 
 # ─── Extraction Prompt ────────────────────────────────────────────────────────
@@ -128,9 +150,10 @@ def extract_claims_from_section(section_text: str, section_name: str) -> list[di
 @trace_agent("reader")
 def process_paper(paper_meta: dict, pdf_path: Path) -> int:
     """
-    Full pipeline: extract text → extract claims → store in Neo4j + ChromaDB.
-    Returns number of claims extracted, or SKIPPED_EXISTING when the arXiv id
-    is already in the graph.
+    Full pipeline: hash → extract text → extract claims → store in Neo4j +
+    ChromaDB. Returns number of claims extracted, SKIPPED_EXISTING when the
+    arXiv id is already in the graph, or SKIPPED_DUPLICATE_CONTENT when the
+    same PDF bytes are already stored under a different arXiv id.
 
     Phase 2: per-section fault isolation — a crashed section is skipped.
     Phase 9: @trace_agent provides start / complete / fail timing logging.
@@ -146,6 +169,18 @@ def process_paper(paper_meta: dict, pdf_path: Path) -> int:
             f"returning without extraction"
         )
         return SKIPPED_EXISTING
+
+    # 0b. Content identity: hash the exact PDF bytes before any parsing or
+    #     LLM call. A byte-identical paper under another arXiv id is a
+    #     duplicate submission, not a new paper.
+    content_hash = sha256_file(pdf_path)
+    duplicate = get_paper_by_content_hash(content_hash)
+    if duplicate is not None and duplicate.get("arxiv_id") != paper_meta["arxiv_id"]:
+        logger.info(
+            f"  SKIPPED_DUPLICATE_CONTENT: {paper_meta['arxiv_id']} has the same "
+            f"PDF bytes as {duplicate.get('arxiv_id')} — returning without extraction"
+        )
+        return SKIPPED_DUPLICATE_CONTENT
 
     # Extract paper_year from published date
     paper_year = None
@@ -163,6 +198,7 @@ def process_paper(paper_meta: dict, pdf_path: Path) -> int:
         authors=paper_meta["authors"],
         abstract=paper_meta["abstract"],
         published=published,
+        content_hash=content_hash,
     )
     logger.info(f"  ArXiv ID: {arxiv_id}  Year: {paper_year}")
 

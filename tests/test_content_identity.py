@@ -121,4 +121,7 @@ def test_reinserting_the_same_claim_merges_one_node(monkeypatch):
     assert len(nodes) == 1
     assert "MERGE (c:Claim" in calls[0]
     assert "text_hash: $text_hash" in calls[0]
+    identity = calls[0].split("MERGE (c:Claim {", 1)[1].split("}", 1)[0]
+    keys = [field.split(":")[0].strip() for field in identity.split(",")]
+    assert sorted(keys) == ["arxiv_id", "section", "text_hash"]
     assert "CREATE (c:Claim" not in calls[0]

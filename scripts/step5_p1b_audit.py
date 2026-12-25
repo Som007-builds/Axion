@@ -8,6 +8,7 @@ gate over each one against its paper's source text. Nothing is written: no
 graph writes, no claim is edited, no LLM call is made.
 
 Usage:  python -m scripts.step5_p1b_audit [--out PATH] [--limit N]
+        python scripts/step5_p1b_audit.py [--out PATH] [--limit N]
 """
 
 import argparse
@@ -15,6 +16,9 @@ import json
 import sys
 from collections import Counter, defaultdict
 from pathlib import Path
+
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from utils.claim_verification import DROP_REASONS, GATE_VERSION, SpanLedger, verify_claim
 from utils.source_text import INDEX_VERSION, index_sections, load_sections
@@ -49,7 +53,7 @@ def audit(claims: list[dict], papers_dir: Path | None = None) -> dict:
     for claim in claims:
         pid = claim["arxiv_id"]
         if pid not in sections_by_paper:
-            sections_by_paper[pid] = load_sections(pid, papers_dir)
+            sections_by_paper[pid] = load_sections(pid, papers_dir, frozen_v1=True)
             index_by_paper[pid] = index_sections(pid, sections_by_paper[pid] or {})
         sections = sections_by_paper[pid] or {}
         section = claim["section"]

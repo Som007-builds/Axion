@@ -443,7 +443,7 @@ class TestIngestionJob:
 
         def fake_run(topic, limit):
             progress_tracker.start(topic, limit)
-            progress_tracker.finish_paper(1.0, 4)
+            progress_tracker.finish_paper(1.0, 4, sections_matched=2, sections_total=5)
             progress_tracker.complete(2)
 
         with patch("ingestion.scheduler.run_custom_ingestion", side_effect=fake_run) as run:
@@ -452,6 +452,7 @@ class TestIngestionJob:
         run.assert_called_once_with("gnn", 1)
         assert result["papers_added"] == 1
         assert result["claims_added"] == 4
+        assert (result["sections_matched"], result["sections_total"]) == (2, 5)
         assert result["contradictions_found"] == 2
 
     def test_ingestion_failure_propagates_to_the_job(self, memory_store):

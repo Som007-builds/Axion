@@ -14,6 +14,10 @@ from graph.neo4j_client import run_write
 CONSTRAINTS = [
     "CREATE CONSTRAINT paper_arxiv_id IF NOT EXISTS FOR (p:Paper) REQUIRE p.arxiv_id IS UNIQUE",
     "CREATE CONSTRAINT claim_id IF NOT EXISTS FOR (c:Claim) REQUIRE c.claim_id IS UNIQUE",
+    # MERGE alone cannot prevent two concurrent writers creating the same claim.
+    # Legacy claims without a text_hash are outside this composite constraint.
+    "CREATE CONSTRAINT claim_identity IF NOT EXISTS FOR (c:Claim) "
+    "REQUIRE (c.arxiv_id, c.section, c.text_hash) IS UNIQUE",
     "CREATE CONSTRAINT gap_id IF NOT EXISTS FOR (g:Gap) REQUIRE g.gap_id IS UNIQUE",
     # Phase 8: domain entity nodes
     "CREATE CONSTRAINT benchmark_name IF NOT EXISTS FOR (b:Benchmark) REQUIRE b.name IS UNIQUE",
@@ -37,11 +41,9 @@ INDEXES = [
 def init_neo4j():
     print("Setting up Neo4j constraints and indexes...")
     for stmt in CONSTRAINTS:
-        try:
-            run_write(stmt)
-            print(f"  OK: {stmt[:60]}...")
-        except Exception as e:
-            print(f"  Skip (already exists): {e}")
+        # IF NOT EXISTS already handles repeats. Surface real constraint errors.
+        run_write(stmt)
+        print(f"  OK: {stmt[:60]}...")
 
     for stmt in INDEXES:
         try:

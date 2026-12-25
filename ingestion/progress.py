@@ -59,6 +59,8 @@ class IngestionProgressTracker:
             self.current_step = ""
             self.papers_added = 0
             self.claims_added = 0
+            self.sections_matched = 0
+            self.sections_total = 0
             self.contradictions_found = 0
             self.logs = []
             self.start_time = None
@@ -109,10 +111,13 @@ class IngestionProgressTracker:
             self._add_log(f"  └─ {step}")
         self._persist()
 
-    def finish_paper(self, elapsed: float, claims_added: int):
+    def finish_paper(self, elapsed: float, claims_added: int, *,
+                     sections_matched: int = 0, sections_total: int = 0):
         with self.lock:
             self.papers_added += 1
             self.claims_added += claims_added
+            self.sections_matched += sections_matched
+            self.sections_total += sections_total
             self.elapsed_per_paper.append(elapsed)
             self._add_log(f"  └─ Done: extracted {claims_added} claims")
         self._persist()
@@ -197,6 +202,8 @@ class IngestionProgressTracker:
             "current_step": self.current_step,
             "papers_added": self.papers_added,
             "claims_added": self.claims_added,
+            "sections_matched": self.sections_matched,
+            "sections_total": self.sections_total,
             "contradictions_found": self.contradictions_found,
             "percent": percent,
             "remaining_seconds": int(remaining_seconds),

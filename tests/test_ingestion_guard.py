@@ -123,13 +123,15 @@ def test_skipped_paper_in_a_batch_is_not_re_judged(monkeypatch):
         {"arxiv_id": "2402.00001", "title": "Old"},
         {"arxiv_id": "2402.00002", "title": "New"},
     ]
-    results = {"2402.00001": reader.SKIPPED_EXISTING, "2402.00002": 3}
+    results = {"2402.00001": reader.SKIPPED_EXISTING,
+               "2402.00002": reader.PaperResult(3, 2, 4)}
 
     result, checked = _run_cycle(monkeypatch, results, papers)
 
     assert checked["ids"] == ["claim-2402.00002"]
     assert result["papers_added"] == 1
     assert result["claims_added"] == 3
+    assert (result["sections_matched"], result["sections_total"]) == (2, 4)
 
 
 def test_all_skipped_batch_checks_no_pairs_at_all(monkeypatch):
@@ -147,7 +149,8 @@ def test_custom_ingestion_excludes_skipped_papers_from_contradiction(monkeypatch
         {"arxiv_id": "2402.00001", "title": "Old"},
         {"arxiv_id": "2402.00002", "title": "New"},
     ]
-    results = {"2402.00001": reader.SKIPPED_EXISTING, "2402.00002": 2}
+    results = {"2402.00001": reader.SKIPPED_EXISTING,
+               "2402.00002": reader.PaperResult(2, 0, 3)}
     checked = {}
 
     monkeypatch.setattr(scheduler, "search_papers", lambda topic, max_results: papers)
@@ -176,3 +179,54 @@ def test_custom_ingestion_excludes_skipped_papers_from_contradiction(monkeypatch
     snapshot = progress_module.progress_tracker.get_progress()
     assert snapshot["papers_added"] == 1
     assert snapshot["claims_added"] == 2
+    assert (snapshot["sections_matched"], snapshot["sections_total"]) == (0, 3)
+
+
+@pytest.mark.parametrize("heading", [
+    "3.1   RESULTS and Discussion", "IV. Experimental Evaluation",
+    "conclusions:", "  evaluation  ", "2) Findings",
+])
+def test_section_selection_preserves_label_and_evidence_index(monkeypatch, heading):
+    _wire_reader(monkeypatch)
+    body = "This is a sufficiently long test claim."
+    monkeypatch.setattr(reader, "extract_sections",
+                        lambda _: {"Background": "Prior work.", heading: body})
+    count = reader.process_paper(META, Path("ignored.pdf"))
+    assert (count, count.sections_matched, count.sections_total) == (1, 1, 2)
+    reader.extract_claims_from_section.assert_called_once_with(body, heading)
+    args = reader.insert_claim.call_args.kwargs
+    assert args["section"] == heading and args["section_text"] == body
+    sentence, = args["sentence_index"]
+    assert sentence.section == heading and sentence.sentence_idx == 1
+
+
+def test_zero_match_fallback_logs_and_tries_every_readable_section(monkeypatch):
+    _wire_reader(monkeypatch)
+    sections = {"preamble": "Title", "Method": "Details", "Other": "More", "Blank": " "}
+    monkeypatch.setattr(reader, "extract_sections", lambda _: sections)
+    monkeypatch.setattr(reader.logger, "warning", Mock())
+    reader.extract_claims_from_section.return_value = []
+    result = reader.process_paper(META, Path("ignored.pdf"))
+    assert not reader.is_skipped(result)
+    assert (result, result.sections_matched, result.sections_total) == (0, 0, 4)
+    calls = reader.extract_claims_from_section.call_args_list
+    assert [c.args[1] for c in calls] == ["preamble", "Method", "Other"]
+    assert "no target sections matched" in reader.logger.warning.call_args.args[0]
+
+
+def test_empty_paper_does_not_invoke_extractor(monkeypatch):
+    _wire_reader(monkeypatch)
+    monkeypatch.setattr(reader, "extract_sections", lambda _: {})
+    result = reader.process_paper(META, Path("ignored.pdf"))
+    assert (result, result.sections_matched, result.sections_total) == (0, 0, 0)
+    reader.extract_claims_from_section.assert_not_called()
+
+
+def test_verification_receives_only_the_visible_excerpt(monkeypatch):
+    _wire_reader(monkeypatch)
+    visible = "a" * reader.SECTION_CHAR_LIMIT
+    monkeypatch.setattr(reader, "extract_sections",
+                        lambda _: {"Results": visible + " Invisible evidence."})
+    reader.process_paper(META, Path("ignored.pdf"))
+    reader.extract_claims_from_section.assert_called_once_with(visible, "Results")
+    assert reader.insert_claim.call_args.kwargs["section_text"] == visible

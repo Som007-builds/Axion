@@ -224,7 +224,8 @@ def index_sections(paper_id: str, sections: dict[str, str]) -> list[IndexedSente
 
 # ─── Paper access (local files only) ───────────────────────────────────────
 
-def load_sections(paper_id: str, papers_dir: Path | None = None) -> dict[str, str] | None:
+def load_sections(paper_id: str, papers_dir: Path | None = None, *,
+                  frozen_v1: bool = False) -> dict[str, str] | None:
     """Section split of the stored PDF, or None when it cannot be read.
 
     None is the caller's cue to fail closed (SECTION_TEXT_UNAVAILABLE). It is
@@ -234,9 +235,9 @@ def load_sections(paper_id: str, papers_dir: Path | None = None) -> dict[str, st
     if not path.exists():
         return None
     try:
-        from ingestion.pdf_parser import extract_sections
+        from ingestion.pdf_parser import extract_sections, extract_sections_v1
 
-        sections = extract_sections(path)
+        sections = extract_sections_v1(path) if frozen_v1 else extract_sections(path)
     except Exception:
         return None
     return sections or None

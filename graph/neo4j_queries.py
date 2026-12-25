@@ -178,51 +178,19 @@ def insert_claim(paper_id: str, claim_text: str, section: str,
             return None
         provenance = outcome.provenance
 
+    # Only immutable keys belong in MERGE. A verified retry can upgrade a
+    # backfill, but a later backfill must never erase a verified span.
+    identity = {key: props.pop(key) for key in ("arxiv_id", "section", "text_hash")}
+    props.update(_provenance_props(provenance))
     result = run_write("""
         MATCH (p:Paper {arxiv_id: $arxiv_id})
-        MERGE (c:Claim {
-            arxiv_id:  $arxiv_id,
-            section:   $section,
-            text_hash: $text_hash,
-            section:      $section,
-            confidence:   $confidence,
-            embedding_id: $embedding_id,
-            paper_year:   $paper_year,
-            subject:      $subject,
-            predicate:    $predicate,
-            object_val:   $object_val,
-            metric:       $metric,
-            direction:    $direction,
-            evidence_span: $evidence_span,
-            conditions:   $conditions,
-            evidence_char_start: $evidence_char_start,
-            evidence_char_end:   $evidence_char_end,
-            evidence_sentence_idx: $evidence_sentence_idx,
-            evidence_section_sentence_idx: $evidence_section_sentence_idx,
-            source_text_hash: $source_text_hash,
-            span_verified:    $span_verified,
-            gate_version:     $gate_version
-        })
-        ON CREATE SET
-            c.text:         $text,
-            c.confidence:   $confidence,
-            c.embedding_id: $embedding_id,
-            c.paper_year:   $paper_year,
-            c.subject:      $subject,
-            c.predicate:    $predicate,
-            c.object_val:   $object_val,
-            c.metric:       $metric,
-            c.direction:    $direction,
-            c.evidence_span: $evidence_span,
-            c.conditions:   $conditions
-        ON MATCH SET
-            c.confidence:   $confidence,
-            c.embedding_id: $embedding_id,
-            c.paper_year:   $paper_year
+        MERGE (c:Claim {arxiv_id: $arxiv_id, section: $section, text_hash: $text_hash})
+        SET c += CASE WHEN c.span_verified = true AND NOT $properties.span_verified
+                      THEN {} ELSE $properties END
         MERGE (c)-[:EXTRACTED_FROM]->(p)
         SET c.claim_id = elementId(c)
         RETURN elementId(c) AS claim_id
-    """, {**props, **_provenance_props(provenance)})
+    """, {**identity, "properties": props})
     return result[0]["claim_id"] if result else None
 
 

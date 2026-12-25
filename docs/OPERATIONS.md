@@ -13,7 +13,8 @@ Companion documents:
 
 | Document | Authoritative for |
 | :--- | :--- |
-| `README.md` | User-facing overview, install steps, API and configuration reference |
+| [README](../README.md) | Product overview |
+| [Technical reference](TECHNICAL-REFERENCE.md) | Install steps, API and configuration reference |
 | `eval/README.md` | Evaluation harness usage, dataset caveats, targets |
 | `CONTRIBUTING.md` / `SECURITY.md` | Development workflow / security posture |
 | **this file** | The system *right now*: run it, verify it, operate it |

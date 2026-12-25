@@ -5,7 +5,7 @@ reproducibility, and evidence quality are more valuable than new surface area.
 
 ## Development setup
 
-Follow [Installation and quick start](README.md#installation-and-quick-start).
+Follow [Installation and quick start](docs/TECHNICAL-REFERENCE.md#installation-and-quick-start).
 For backend work you only need the offline test dependencies:
 
 ```bash

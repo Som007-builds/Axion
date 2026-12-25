@@ -43,6 +43,25 @@ class TestChunkText:
 
 class TestExtractSections:
 
+    def test_numbered_headers_and_repeated_labels_keep_body_text(self, monkeypatch):
+        import ingestion.pdf_parser as parser
+
+        source = "II. RESULTS\nResults improved.\nMethods\nDetails.\nII. RESULTS\nMore."
+        monkeypatch.setattr(parser, "extract_text", lambda _: source)
+        assert parser.extract_sections(Path("fixture.pdf")) == {
+            "II. RESULTS": "Results improved.\nMore.", "Methods": "Details.",
+        }
+
+    def test_phase_1b_replay_keeps_original_section_boundaries(self, tmp_path, monkeypatch):
+        from utils.source_text import load_sections
+
+        (tmp_path / "fixture.pdf").touch()
+        monkeypatch.setattr("ingestion.pdf_parser.extract_text",
+                            lambda _: "Abstract\nIntro.\nII. RESULTS\nFindings here.")
+        old = load_sections("fixture", tmp_path, frozen_v1=True)
+        assert old == {"Abstract": "Intro.\nII. RESULTS\nFindings here."}
+        assert load_sections("fixture", tmp_path)["II. RESULTS"] == "Findings here."
+
     def test_splits_on_known_section_headers(self, monkeypatch):
         import ingestion.pdf_parser as parser
 

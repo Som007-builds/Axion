@@ -127,6 +127,8 @@ def job_custom_ingestion(payload: dict, job_id: str) -> dict:
         "topic": payload["topic"],
         "papers_added": snapshot.get("papers_added", 0),
         "claims_added": snapshot.get("claims_added", 0),
+        "sections_matched": snapshot.get("sections_matched", 0),
+        "sections_total": snapshot.get("sections_total", 0),
         "contradictions_found": snapshot.get("contradictions_found", 0),
     }
 

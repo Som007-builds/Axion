@@ -95,6 +95,7 @@ def _run_ingestion_cycle() -> dict:
 
     total_papers = 0
     total_claims = 0
+    sections_matched = sections_total = 0
 
     processed_arxiv_ids = []   # papers that actually added claims this run
     for topic in SCHEDULER_TOPICS:
@@ -116,6 +117,8 @@ def _run_ingestion_cycle() -> dict:
                     continue
                 total_papers += 1
                 total_claims += (claims_added or 0)
+                sections_matched += getattr(claims_added, "sections_matched", 0)
+                sections_total += getattr(claims_added, "sections_total", 0)
                 processed_arxiv_ids.append(paper["arxiv_id"])
             except Exception as e:
                 logger.warning(f"  Warning: failed to process {paper['arxiv_id']}: {e}")
@@ -152,6 +155,8 @@ def _run_ingestion_cycle() -> dict:
     )
     return {
         "mode": "scheduled",
+        "sections_matched": sections_matched,
+        "sections_total": sections_total,
         "papers_added": total_papers,
         "claims_added": total_claims,
         "contradictions_found": contradictions_found,
@@ -296,7 +301,11 @@ def run_custom_ingestion(topic: str, limit: int):
                     )
                     progress_tracker.skip_paper(elapsed)
                     continue
-                progress_tracker.finish_paper(elapsed, claims_added or 0)
+                progress_tracker.finish_paper(
+                    elapsed, claims_added or 0,
+                    sections_matched=getattr(claims_added, "sections_matched", 0),
+                    sections_total=getattr(claims_added, "sections_total", 0),
+                )
                 claims_this_run += (claims_added or 0)
                 processed_arxiv_ids.append(arxiv_id)
             except Exception as e:

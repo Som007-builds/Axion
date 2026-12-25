@@ -25,7 +25,8 @@ from pathlib import Path
 
 from config import MAX_CLAIMS_PER_PAPER
 from llm import call_llm
-from ingestion.pdf_parser import extract_sections, chunk_text
+from ingestion.pdf_parser import extract_sections, chunk_text, is_target_section
+from utils.source_text import index_sections
 from graph.neo4j_queries import (
     insert_paper,
     insert_claim,
@@ -40,6 +41,17 @@ from utils.claim_verification import SpanLedger
 from utils.logger import get_logger, trace_agent
 
 logger = get_logger(__name__)
+SECTION_CHAR_LIMIT = 3000
+
+
+class PaperResult(int):
+    """Keep legacy claim-count arithmetic, including zero, and report coverage."""
+
+    def __new__(cls, count: int, sections_matched: int, sections_total: int):
+        obj = int.__new__(cls, count)
+        obj.sections_matched = sections_matched
+        obj.sections_total = sections_total
+        return obj
 
 
 class _SkipOutcome(int):
@@ -69,9 +81,7 @@ def is_skipped(outcome) -> bool:
 
 
 # ─── Extraction Prompt ────────────────────────────────────────────────────────
-# Phase 4: requests structured claims with optional provenance fields.
-# Partial extraction is explicitly permitted — the parser tolerates missing
-# structured fields and falls back to claim_text only.
+# The insert gate requires a verbatim span even when other fields are missing.
 
 EXTRACTION_PROMPT = """You are a research analyst extracting specific, falsifiable claims from an AI/ML research paper.
 
@@ -108,14 +118,15 @@ Extract up to {max_claims} falsifiable claims. Return ONLY valid JSON, no other 
       "metric": "e.g. accuracy, F1, perplexity — or omit if not mentioned",
       "direction": "increases | decreases | no_effect | unclear",
       "confidence": 0.0,
-      "evidence_span": "short quote or close paraphrase from the paper text supporting this claim",
+      "evidence_span": "one exact continuous quote from the supplied text supporting this claim",
       "keywords": ["list", "of", "key", "terms"]
     }}
   ]
 }}
 
-Note: conditions, subject, predicate, object, metric, evidence_span are optional.
-If uncertain, omit them rather than hallucinating. claim_text is required.
+Both claim_text and evidence_span are required. Copy every number in the claim
+from that span. Use each span only once. Omit unsupported claims and uncertain
+optional fields. Return an empty claims list if there is no usable evidence.
 """
 
 
@@ -128,7 +139,7 @@ def extract_claims_from_section(section_text: str, section_name: str) -> list[di
     """
     prompt = EXTRACTION_PROMPT.format(
         section=section_name,
-        text=section_text[:3000],
+        text=section_text[:SECTION_CHAR_LIMIT],
         max_claims=MAX_CLAIMS_PER_PAPER,
     )
 
@@ -230,22 +241,35 @@ def _process_paper_guarded(paper_meta: dict, pdf_path: Path) -> int:
                 logger.warning(f"  [reader] Chunk storage failed for {chunk_id}: {e}")
 
     # 4. Extract claims from key sections
-    target_sections = ["Abstract", "Introduction", "Results",
-                       "Experiments", "Conclusion", "preamble"]
+    readable = [name for name, body in sections.items() if body.strip()]
+    matched = [name for name in readable if is_target_section(name)]
+    # Preamble remains eligible, but must not hide a paper with no named targets.
+    if not matched:
+        logger.warning(
+            f"[reader] {arxiv_id}: no target sections matched. "
+            f"Falling back to all {len(readable)} readable sections."
+        )
+        target_sections = readable
+    else:
+        target_sections = matched + [name for name in readable if name.casefold() == "preamble"]
+    # Index the exact parsed text once, including non-target sections for offsets.
+    sentences = {name: [] for name in sections}
+    for sentence in index_sections(arxiv_id, sections):
+        sentences[sentence.section].append(sentence)
     claims_extracted = 0
     claims_dropped = 0
     # Step 5 Phase 1b: one span may evidence at most one claim per paper.
     span_ledger = SpanLedger()
 
     for section_name in target_sections:
-        if section_name not in sections:
-            continue
-
         logger.info(f"  Extracting from: {section_name}…")
+        # Verify only the excerpt visible in the prompt. Prefix offsets remain
+        # relative to the original section and the full-paper sentence index.
+        excerpt = sections[section_name][:SECTION_CHAR_LIMIT]
 
         # Phase 2: per-section try/except — one bad section never kills the paper
         try:
-            raw_claims = extract_claims_from_section(sections[section_name], section_name)
+            raw_claims = extract_claims_from_section(excerpt, section_name)
         except Exception as e:
             logger.warning(
                 f"  [reader] Section '{section_name}' extraction failed: {e}. Skipping section."
@@ -278,8 +302,8 @@ def _process_paper_guarded(paper_meta: dict, pdf_path: Path) -> int:
                     confidence=confidence_val,
                     paper_year=paper_year,
                     structured=structured if structured else None,
-                    # the exact text the extractor was given: the gate checks against it
-                    section_text=sections[section_name],
+                    section_text=excerpt,
+                    sentence_index=sentences[section_name],
                     span_ledger=span_ledger,
                 )
             except Exception as e:
@@ -320,4 +344,4 @@ def _process_paper_guarded(paper_meta: dict, pdf_path: Path) -> int:
             f"(no source-verified evidence_span)."
         )
     logger.info(f"  Extracted {claims_extracted} claims total ({claims_dropped} dropped)")
-    return claims_extracted
+    return PaperResult(claims_extracted, len(matched), len(sections))

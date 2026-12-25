@@ -24,6 +24,10 @@ Update this log at every milestone, including failed checks and changes of direc
 
 - Rewrote the README around the researcher's decision and the evidence behind it. Kept the prototype setup, API, evaluation and security material in the [technical reference](docs/TECHNICAL-REFERENCE.md). Distinguished the self-hosted prototype from the planned workspace.
 
-## Next · P1 public example
+## P1 · Guided research example · In progress
 
-Select 3–5 related papers, verify the passages and design one decision that changes when new evidence arrives. Keep the demo independent of live inference. Deployment and the P2 measurement run require separate approval.
+- Published the [README update](https://github.com/Som007-builds/Axion/commit/e8f1af8255c5864dd356faf277746e3096a58576) after checking the relative links. Started `v3-p1-public-example` from the verified remote commit.
+- Selected Wei et al. (2201.11903v6, p. 4), Wang et al. (2203.11171v4, pp. 5 and 9) and Zhou et al. (2205.10625v3, p. 1). Checked the local PDFs. Wang's Table 2 reports 56.5% and 74.4% on GSM8K for PaLM-540B. The proposed equal-budget test and its simulated outcome are separate from the published results.
+- Built [One answer or forty?](axion/app/demo/page.tsx) at `/demo`. The example connects the reported accuracy gain to a budget objection, an experiment plan, a simulated decision change and a downloadable Markdown brief.
+- Verified all three quotations against the exact PDF versions and pages. TypeScript and scoped ESLint passed. In Edge at 1380, 390 and 320 px, checked source links, experiment disclosure, simulation, reset, brief contents and horizontal overflow. The page made zero API calls.
+- Packaged the demo for review on `v3-p1-public-example`. Next, watch a first-time visitor complete the five-minute task. The demo has not been deployed. Public deployment requires separate approval.

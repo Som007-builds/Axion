@@ -2,7 +2,7 @@
 
 Axion is a self-hosted research prototype and is **not hardened for public
 internet exposure**. The deployment guidance in the
-[README](README.md#security-considerations) is part of this policy.
+[technical reference](docs/TECHNICAL-REFERENCE.md#security-considerations) is part of this policy.
 
 ## Supported versions
 

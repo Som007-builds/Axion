@@ -20,6 +20,10 @@ Update this log at every milestone, including failed checks and changes of direc
 - Repeated the isolated graph checks with [the Python fixture](scripts/verify_p0_neo4j.py). Windows blocked direct execution of the unsigned [PowerShell launcher](scripts/verify_p0_neo4j.ps1), so the container commands were run directly in PowerShell. The fixture passed and the container was removed.
 - Remote main reached `6d3120a` via PR #5. Its tree matches the P0 starting tree. No branch merge or schema migration was applied to existing environments.
 
+## V3 product introduction
+
+- Rewrote the README around the researcher's decision and the evidence behind it. Kept the prototype setup, API, evaluation and security material in the [technical reference](docs/TECHNICAL-REFERENCE.md). Distinguished the self-hosted prototype from the planned workspace.
+
 ## Next · P1 public example
 
 Select 3–5 related papers, verify the passages and design one decision that changes when new evidence arrives. Keep the demo independent of live inference. Deployment and the P2 measurement run require separate approval.

@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+  <title>Claim review · Axion</title>
+  <style>__STYLE__</style>
+</head>
+<body>
+  <header>
+    <strong><img src="data:image/png;base64,__LOGO__" alt="">AXION</strong>
+    <span id="mode">Local review</span>
+    <button id="restore">Open notes</button><input type="file" id="file" accept=".json" hidden>
+    <button id="save" class="outline">Save notes</button>
+  </header>
+  <main>
+    <section class="desk" aria-label="Review">
+      <h1>Can I defend <em>this claim?</em></h1>
+      <label for="claim">Draft sentence</label>
+      <textarea id="claim" rows="3" placeholder="Paste one sentence from your draft or slide."></textarea>
+      <nav aria-label="Review steps">
+        <button id="find" aria-pressed="true">Find evidence</button>
+        <button id="decide" aria-pressed="false">My decision <span id="count"></span></button>
+      </nav>
+      <div id="searchPanel">
+        <form id="search">
+          <label for="query">Search the paper</label>
+          <div class="inputrow">
+            <input type="search" id="query" placeholder="Use keywords or leave blank for draft">
+            <button class="primary">Search</button>
+          </div>
+        </form>
+        <p class="sub" id="status" role="status">Search for a method, dataset or result. Open a passage to inspect it on the page.</p>
+        <div id="results"></div>
+      </div>
+      <div id="decisionPanel" hidden>
+        <h2>Pinned evidence</h2>
+        <div id="pins"></div>
+        <label for="context">What did you check?</label>
+        <textarea rows="2" id="context" placeholder="Table, row, column, units or experimental conditions"></textarea>
+        <fieldset>
+          <legend>What will you do?</legend>
+          <div id="choices">
+            <label><input type="radio" name="decision" value="Keep">Keep</label>
+            <label><input type="radio" name="decision" value="Revise">Revise</label>
+            <label><input type="radio" name="decision" value="Remove">Remove</label>
+            <label><input type="radio" name="decision" value="Unresolved">Unresolved</label>
+          </div>
+        </fieldset>
+        <div id="revisionBlock" hidden>
+          <label for="revision">Revised sentence</label><textarea id="revision" rows="3"></textarea>
+        </div>
+        <label for="why">Why?</label>
+        <textarea id="why" rows="2" placeholder="Explain the decision or what is still uncertain."></textarea>
+        <label for="next">What would change your mind?</label>
+        <textarea id="next" rows="2" placeholder="A result, a control or a question for your supervisor"></textarea>
+        <button id="export" class="primary">Export supervisor brief</button>
+        <p id="validation" class="sub" role="status"></p>
+      </div>
+      <p class="footer">Works offline. Save notes to a file before closing. The brief includes only your decision and selected evidence.</p>
+    </section>
+    <section id="source" aria-label="PDF reader">
+      <div class="paperTitle">
+        <span id="filename"></span>
+        <button class="primary" id="pin">Pin page</button>
+      </div>
+      <div class="toolbar">
+        <button id="back" aria-label="Previous page"><svg viewBox="0 0 20 20"><path d="M13 4l-6 6 6 6"/></svg></button>
+        <label for="number">Page</label>
+        <input id="number" type="number" min="1" value="1"><span id="total"></span>
+        <button id="forward" aria-label="Next page"><svg viewBox="0 0 20 20"><path d="M7 4l6 6-6 6"/></svg></button>
+        <button id="out" aria-label="Zoom out"><svg viewBox="0 0 20 20"><path d="M4 10h12"/></svg></button>
+        <button id="fit" aria-label="Fit page width">100%</button>
+        <button id="in" aria-label="Zoom in"><svg viewBox="0 0 20 20"><path d="M4 10h12M10 4v12"/></svg></button>
+      </div>
+      <div id="reader" tabindex="0" aria-label="Source page">
+        <div id="sheet"><img id="image" alt=""><div id="marks"></div></div>
+      </div>
+      <div class="readerFoot">
+        <button id="pagePin">Pin whole page</button>
+        <button id="textMode">Read text</button>
+        <button id="review">My decision</button>
+      </div>
+    </section>
+  </main>
+  <div id="message" role="status" hidden></div>
+  <dialog id="preview" aria-labelledby="previewTitle">
+    <h2 id="previewTitle"></h2>
+    <p class="sub" id="hint"></p>
+    <textarea id="content" aria-label="File contents" spellcheck="false" readonly></textarea>
+    <div class="actions">
+      <button id="close">Close</button>
+      <button id="copy" class="outline">Copy</button>
+      <button id="write" class="primary">Save file</button>
+    </div>
+  </dialog>
+  <script type="application/json" id="paper">__PAPER__</script>
+  <script>__SCRIPT__</script>
+</body>
+</html>

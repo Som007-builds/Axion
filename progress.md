@@ -84,3 +84,78 @@ Update this log at every milestone, including failed checks and changes of direc
 - Wang passed 14/15 reader candidates, 4/7 sampling candidates and 6/6 recovered table candidates. The second paper passed 10/16. None of the accepted probe quotes covered the 40-output sampling detail or the GSM8K result of 74.4 (+17.9). Check row and column attribution during review.
 - Repeated `python -m scripts.p2_replay` against the pinned logs, plan and PDFs. All 11 results matched the separate `data/db/p2-replay-v1/` output. Original pilot files unchanged. **438 tests passed, 12 deselected, 1 warning** with network access blocked. Zero live calls and $0 additional spend.
 - Keep the 52-paper run on hold. Review the accepted claims and test targeted extraction of both missed findings before expanding coverage.
+
+### P2 · Wang findings recovered offline
+
+- Committed the preceding pilot and replay work as `c567b29` and verified the same commit on `origin/v3-p2-trusted-ingestion`. The following work is local.
+- The saved model replay still covers **0/2** targets and passes **34/44** candidates. A separate [offline PDF check](scripts/p2_wang.py) recovered **2/2** targets from Wang et al. (2203.11171, page 5). All 11 replay results remained identical. Zero live calls and $0 additional spend.
+- §3.2 reports **40 independent decoder outputs per run, averaged over 10 runs**. The full sentence is in `EXPERIMENTS[3976:4112]`, beyond the reader cutoff.
+- Table 2 reports **56.5 → 74.4 (+17.9 points)** on GSM8K for PaLM-540B, comparing CoT-prompting with self-consistency. The paired rows are in `Method[382:526]`. The check binds both scores to the PDF column and model row, checks the printed difference and retains header, caption and cell coordinates.
+- Both source spans passed the existing gate and fully covered their original probe ranges. Run `python -m scripts.p2_wang` to reproduce locally. The separate report is in `data/db/p2-wang-v1/findings.json`.
+- The first test run exposed a line-wrapped caption failure. After fixing it, **448 passed, 12 deselected, 1 warning** offline. Tests include changed counts, shifted columns, ambiguous model labels and incorrect deltas.
+- These targeted rules cover explicit sampling language and paired, left-aligned accuracy rows. They remain outside production ingestion. Review other papers and the accepted claims before scaling. The 52-paper run remains on hold.
+
+### P2 · Offline validation beyond Wang
+
+- Pushed the Wang fixes as `14d3168` and verified the remote branch. Ran [the transfer check](scripts/p2_transfer.py) twice with network access blocked. All 52 PDF hashes matched. The extractor stayed unchanged. The validation code and this entry are local.
+
+| Group | Papers | Pages | Candidates | Passed |
+|---|---:|---:|---:|---:|
+| Wang positive control | 1 | 24 | 2 | 2 |
+| Other pilot paper | 1 | 26 | 0 | 0 |
+| Outside the pilot | 50 | 1,261 | 0 | 0 |
+
+- **The two rules failed to generalize.** On eight source-selected examples across five other papers, discovery recovered 0/4 sampling details and 0/4 GSM8K comparisons. Supplied directly, all eight quotes passed the gate and all eight altered-number controls were rejected. These are diagnostic examples. Corpus recall and precision remain unknown.
+- Sampling examples included 30 answers per question (2207.05221 p. 14), 32 and 40 training paths in different setups (2210.11610 pp. 6 and 14), and 40 generations (2301.13379 p. 6). None used the exact Wang sentence form. Preserve whether counts apply to training, evaluation, a question or a run.
+- The table query used PaLM-540B and GSM8K. Regardless of model, no other page contained all three required labels with exact capitalization. Five pages matched ignoring case. The comparison examples in 2201.11903 p. 20, 2205.10625 p. 7, 2210.11610 p. 7 and 2301.13379 p. 7 also vary method labels, row grouping and whether a delta is printed.
+- **Review opportunity.** In 2205.10625 p. 7, the prose reports 60.97% for chain-of-thought on GSM8K. Table 11 reports 60.87%, repeated in Table 12 on p. 8. Both p. 7 sources give 62.39% for least-to-most. Neither comparison surfaced automatically. Show both passages and flag the discrepancy for review before a user cites the gain.
+- Next, retrieve relevant passages and tables by research question, then check row labels, column headings and experimental conditions against the source. Keep these eight examples for regression tests and reserve fresh papers for evaluation. Hold production rollout and paid extraction.
+- Reproduce with `python -m scripts.p2_transfer` in the project environment. **464 tests passed, 12 deselected, 1 warning**. Zero live LLM calls, $0 spend and no graph writes.
+
+### P2 · Offline evidence discovery and discrepancy review
+
+- Pushed the preceding transfer check as `084af74`. Removed seven obsolete branches locally and on GitHub after confirming their tips were in both `origin/main` and P2. Kept `main` and `v3-p2-trusted-ingestion`. The discovery work below is local.
+- [Discovery](ingestion/evidence_discovery.py) ranks passages for a question, identifies explicit sampling counts with their scope and reads benchmark columns across grouped PDF rows. It records the source file hash, PDF page, page text hash, exact character range and table cell coordinates. Outputs await review. The production graph and UI are unchanged.
+- [Offline validation](scripts/p2_validate_discovery.py) scanned **52 hash-checked PDFs, 1,311 pages** without supplying paper-specific queries, target values or page numbers to extraction. Scoring then checked the eight known source passages, values, methods and conditions. These are development cases. Precision and recall on unseen papers remain open.
+
+| Known cases | Wang rules | Discovery |
+|---|---:|---:|
+| Sampling scope and count | 0/4 | 4/4 |
+| GSM8K method comparisons | 0/4 | 4/4 |
+| Prose versus table discrepancy | 0/1 | 1/1 |
+
+- Exactly one review flag appeared. In 2205.10625 p. 7, the prose gives **60.97%** for chain-of-thought and Table 11 gives **60.87%**. Both give **62.39%** for least-to-most. The implied gains are **1.42** and **1.52** percentage points. Both source readings are preserved. No value was silently corrected.
+- The initial report failed an independent citation check because the PDF library's text modes produced different offsets. Quarantined that output, matched the reader's text flags and reran the full scan. All ten saved references now round-trip with the reader. The validator blocks saving on a mismatched page hash or quote.
+- Run `python -m scripts.p2_discover data/papers/2205.10625.pdf --query "GSM8K prompting"` or `python -m scripts.p2_validate_discovery`. The local report is `data/db/p2-discovery-v1/validation.json`. **485 passed, 12 deselected, 1 warning**. No live LLM calls or spend.
+- Limits include scanned pages without text, complex headers and comparisons without explicit method names or a nearby table reference. Next, check fresh papers independently and review false alarms before integrating the flags into the workspace.
+
+### P2 · First evaluation on previously unseen papers
+
+**Hold deployment.** Pushed and verified `7aeee94`. Kept discovery and alert logic fixed. Used all [11 other local PDFs](eval/Data/p2_unseen_papers.csv), 353 pages, disjoint from the 52 development papers by arXiv ID family and SHA-256. Selected 12 source examples across six papers before running discovery. These are targeted diagnostics, not independently labelled corpus recall. Treat these papers as seen for future development.
+
+| Target | Passage in top five | Complete structured match |
+|---|---:|---:|
+| Sampling count and scope | 6/6 | 0/6 |
+| Table comparison with metric and methods | 2/6 | 0/6 |
+| Total | 8/12 | 0/12 |
+
+- The [offline check](scripts/p2_unseen.py) ran extraction without target hints. Separate keyword searches used one query per example. A retrieval hit required the expected source passage on the right page. The new cases include rollouts per prompt, candidates per problem, frames per video, grouped metrics and repeated column labels.
+- Only three papers produced structured candidates, all 46 from tables. All 46 candidate spans and 60 ranked passages matched their PDF text and page hashes. At least 19 candidates had misleading labels or groups. Seven used caption words such as “preserves” as headers (2605.22823v1 p. 34). Twelve placed CRISP under Teacher-Contrast (2612.15491v1 p. 17). The other candidates have not been independently approved.
+- **Zero alerts on the originals.** A source check found a possible overclaim outside the detector's numerical pattern. MotiMotion (2605.22818v1 p. 6, Table 1) claims the highest scores across three metrics, but Photo ↑ shows 0.520 for MotiMotion versus 0.550 for MagicMotion. This needs review. Natural discrepancy recall is unknown.
+- **0/5 deliberately changed numbers detected.** Verified five matching prose comparisons against Table 1 of 2605.22823v1, then changed one digit per disposable PDF copy, preserving layout and checking the text diff. These five tests share one complex table. The method missed same-page comparisons and the abstract reference. No original PDF changed.
+- Two runs returned identical reports. Reproduce with `python -m scripts.p2_unseen`. Local evidence is in `data/db/p2-unseen-v1/report.json`. **488 tests passed, 12 deselected, 1 warning**. Zero live LLM calls, $0 spend and no graph writes.
+- Next, prioritize reliable header and row-group detection, including abstention when the table structure is ambiguous. Then expand sampling units and comparison linking. Require a fresh evaluation before publishing automated findings.
+
+### P2 · Product decision · Test a real claim before expanding automation
+
+- Updated the [PRD](docs/AXION-V3-PRD.md) to run a small, assisted pilot alongside P2. Search can help a student reach the relevant page. The unseen-paper results do not justify automatic verdicts. Keep the production release gates and prioritize retrieval failures observed in real projects.
+- Prepared a [session guide](docs/FIRST-USER-PILOT.md) and [student note](docs/CLAIM-REVIEW.md). The immediate test is whether three students can use their own public papers to defend, revise or defer a claim before a supervisor meeting. The proposed first checkpoint is two completed reviews and one material change. Record all help and misses.
+- Verified the local PowerShell example on MotiMotion. The first result was the Table 1 caption on PDF page 6. Checking the photorealism column required opening the source. This was an operator rehearsal. No participant sessions, outreach, deployment or live LLM calls occurred.
+
+### P2 · Local claim review pilot ready for use
+
+- [Review.cmd](Review.cmd) accepts a dropped PDF or opens a file picker on Windows. The [builder](scripts/p2_review.py) prepares one local HTML file per review in `data/db/claim-reviews/`. No server, external assets, graph access or inference is needed. The HTML contains a rendered copy of the paper. Keep it local.
+- Students can enter a claim, search, inspect highlighted passages in their original page layout, zoom, browse page text and pin passages or whole pages. They choose Keep, Revise, Remove or Unresolved and record a reason. The browser offers separate private JSON notes and a text brief. See [the session guide](docs/FIRST-USER-PILOT.md).
+- Tested the MotiMotion practice case and an unseeded 61-page paper in headless Edge. The practice case opened the caption on page 6. The fresh review started blank and found the selected comparison on page 7. Checked desktop, 390 px and 320 px layouts, pinning, validation, missing results, revision, restoring notes and wrong-PDF rejection.
+- Headless Edge canceled automatic downloads. Replaced the success message with a preview, explicit file save and a copy fallback. Verified the final file contents, round-trip and cancellation with a simulated save handle. The native Windows save dialog and launcher picker still need an interactive check. The offline suite passed with **491 passed, 12 deselected, 1 warning**. Zero live LLM calls and $0 spend.
+- This is a local pilot, separate from the hosted workspace. The student still interprets tables. No participant outcomes have been recorded. Next, observe the first three sessions and record time, help and decisions using the pilot guide.

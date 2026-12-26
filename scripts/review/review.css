@@ -1,0 +1,93 @@
+:root{--ink:#1f2be0;--paper:#f0ebde;--line:#1f2be04d;--body:#242865;--sub:#51547d}
+*{box-sizing:border-box;scrollbar-color:var(--line) transparent;scrollbar-width:thin}
+[hidden]{display:none!important}
+body{margin:0;background:var(--paper);font:16px/1.42 "Hanken Grotesk","Segoe UI",sans-serif;color:var(--ink)}
+::selection{background:var(--ink);color:white}
+:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+button,input,textarea{font:inherit;color:inherit;border-radius:0}
+button{cursor:pointer;border:0;background:transparent;padding:9px 12px;font-weight:650;line-height:1.25}
+button:hover{background:#1f2be00c}
+button:disabled{opacity:.45;cursor:default}
+button.primary{background:var(--ink);color:#fff;padding:11px 17px}
+button.primary:enabled:hover{background:#101ba9}
+.outline{border:1px solid var(--ink)}
+header,header strong,nav,.inputrow,.toolbar,.paperTitle,.readerFoot{display:flex;align-items:center}
+header{padding:0 3.4vw;height:68px;border-bottom:1px solid var(--line);gap:14px}
+header strong{gap:10px;letter-spacing:.12em;font-size:18px}
+header img{width:43px;height:34px;object-fit:contain}
+#mode{border-left:1px solid var(--line);padding-left:18px;margin-right:auto}
+main{height:calc(100dvh - 68px);display:grid;grid-template-columns:minmax(385px,40%) 1fr}
+.desk,#source{min-width:0;min-height:0}
+.desk{padding:clamp(24px,3.4vw,66px);overflow:auto}
+h1{font:450 clamp(36px,3.3vw,62px)/1.08 Newsreader,Georgia,serif;letter-spacing:-.035em;text-wrap:balance;margin:0 0 26px}
+label,legend,h2{display:block;font-size:15px;font-weight:650;margin:0 0 8px;padding:0}
+textarea,input:not([type=radio]){border:1px solid var(--line);background:#fff9;color:var(--body);padding:10px 12px;min-width:0;width:100%}
+textarea{display:block;resize:vertical}
+textarea::placeholder,input::placeholder{color:var(--sub)}
+#claim{font:450 21px/1.25 Newsreader,Georgia,serif;padding:14px}
+nav{margin:26px 0 22px;border-bottom:1px solid var(--line);gap:22px}
+nav button{font-weight:600;font-size:17px;padding:10px 0;border-bottom:3px solid transparent;color:var(--sub)}
+nav [aria-pressed=true]{border-color:var(--ink);color:var(--ink)}
+.inputrow{align-items:stretch}
+.sub,.footer{font-size:14px;color:var(--sub);line-height:1.5}
+.footer{margin:28px 0 0;padding-top:14px;border-top:1px solid var(--line)}
+#results button,.pinText{display:block;width:100%;text-align:left;line-height:1.42;font-weight:450;padding:14px 12px;color:var(--body);overflow-wrap:anywhere}
+#results button{border-top:1px solid var(--line)}
+#results button[aria-pressed=true]{background:#1f2be011;box-shadow:inset 3px 0 var(--ink)}
+#results b,.pinText b{display:block;font-size:14px;color:var(--ink);margin-bottom:5px}
+mark{background:#fff0a0;color:inherit}
+#decisionPanel>label,fieldset,#revisionBlock,#export{margin-top:18px}
+fieldset{padding:0;border:0;margin-inline:0}
+#choices{display:flex;gap:8px 15px;flex-wrap:wrap}
+#choices label{cursor:pointer;font-weight:500;color:var(--body);margin:0}
+input[type=radio]{margin:0 6px 0 0;accent-color:var(--ink)}
+#pins>div{display:flex;align-items:center;border-bottom:1px solid var(--line)}
+#pins button+button{font-size:14px}
+#source{display:grid;grid-template-rows:auto auto minmax(0,1fr) auto;border-left:1px solid var(--line)}
+.paperTitle,.readerFoot,.toolbar{padding:10px 4%;gap:10px;border-bottom:1px solid var(--line)}
+.paperTitle{padding-top:17px;padding-bottom:16px;justify-content:space-between}
+#filename{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--body);font-weight:600}
+#pin{flex-shrink:0}
+.toolbar{padding-block:5px;gap:5px;font-size:15px;font-variant-numeric:tabular-nums}
+.toolbar label{margin:0;font-weight:500}
+.toolbar button{display:grid;place-items:center;min-width:36px;min-height:36px;padding:6px}
+.toolbar #number{width:48px;padding:3px;text-align:center;appearance:textfield}
+#number::-webkit-inner-spin-button{appearance:none}
+#out,#review{margin-left:auto}
+svg{width:18px;height:18px;stroke:currentColor;stroke-width:1.8;fill:none}
+#reader{overflow:auto;position:relative;padding:20px 4%;background-color:#e5e1d5;background-image:linear-gradient(#1f2be00c 1px,transparent 1px),linear-gradient(90deg,#1f2be00c 1px,transparent 1px);background-size:20px 20px}
+#sheet{position:relative;box-shadow:0 3px 16px #2021441c;background:#fff}
+#image{display:block;width:100%}
+#marks{position:absolute;inset:0;mix-blend-mode:multiply;pointer-events:none}
+#marks i{position:absolute;background:#ffe67b}
+#sheet.text{padding:24px;color:#181b3c;white-space:pre-wrap;overflow-wrap:anywhere}
+#sheet.text button{font-weight:400;display:block;width:100%;text-align:left;line-height:1.45}
+#sheet.text [aria-pressed=true]{background:#fff0a0}
+.readerFoot{border-top:1px solid var(--line);border-bottom:none;font-size:15px}
+#message{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);width:max-content;max-width:90%;background:var(--body);padding:12px 18px;color:white}
+dialog{width:min(580px,94%);color:var(--ink);background:var(--paper);border:1px solid var(--ink);padding:clamp(14px,3vw,30px)}
+dialog::backdrop{background:#12153466}
+dialog h2{font:500 30px/1.2 Newsreader,Georgia,serif}
+dialog textarea{height:42dvh;resize:none;line-height:1.5}
+.actions{display:flex;align-items:center;gap:8px;margin-top:18px}
+#close{margin-right:auto}
+@media(max-width:820px){
+  header{height:60px;gap:6px;font-size:14px}
+  header strong{margin-right:auto;font-size:15px;gap:6px}
+  header img{width:32px}
+  #mode{display:none}
+  body.practice header strong{font-size:0;gap:0}
+  body.practice #mode{display:block;padding-left:7px;font-size:13px;max-width:80px}
+  body.practice header strong{margin-right:0}
+  main{display:flex;flex-direction:column;height:auto}
+  .desk{padding:24px 5%;overflow:visible}
+  #source{height:88dvh;border:0;border-top:1px solid var(--line)}
+  #results{max-height:38vh;overflow:auto}
+  .toolbar,.readerFoot{gap:2px;padding:7px 2%}
+  .toolbar button,.readerFoot button,header button{padding:8px 6px}
+  .readerFoot,.toolbar{font-size:14px}
+  .readerFoot{flex-wrap:wrap}
+  .toolbar #number{width:38px}
+  #sheet.text{padding:8px}
+  .footer{margin-top:18px}
+}

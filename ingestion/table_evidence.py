@@ -78,6 +78,12 @@ def _row(line, header, column):
     split = 0
     while split < len(labels) and labels[split].right < header[0].x - 6:
         split += 1
+    # A centred header may start to the right of a long method name. Keep
+    # adjacent words and parenthetical qualifiers attached to that name.
+    if 0 < split < len(labels) and (
+            labels[split].text.startswith("(") or
+            labels[split].x - labels[split-1].right < 0.65 * (target.bottom - target.y)):
+        split = 0
     method = _label(labels[split:])
     if not method or not re.search(r"[a-z]", method, re.I):
         return
@@ -140,16 +146,22 @@ def benchmark_tables(text, words, benchmark=None):
     """Yield grouped measurements, without selecting a winner or inventing a delta."""
     lines = _lines(text, words)
     for i, header in enumerate(lines):
-        title = next((n for n in range(1, min(3, len(header)))
+        title = next((n for n in range(min(2, len(header) - 1), 0, -1)
                       if _TITLE.fullmatch(_label(header[:n]))), None)
         if not title:
             continue
-        names = [w.text.casefold() for w in header[title:]]
-        for column in header[title:]:
+        # Require a separate column after the title. Prose beginning with
+        # "model ..." can otherwise line up by chance with later scores.
+        if header[title].x - header[title-1].right < 0.45 * (header[0].bottom - header[0].y):
+            continue
+        # Parenthetical suffixes can qualify a metric, e.g. "Precision (macro)".
+        columns = [w for w in header[title:] if not re.fullmatch(r"\([^()]+\)", w.text)]
+        names = [w.text.casefold() for w in columns]
+        for column in columns:
             name = column.text.casefold()
             if benchmark and name != benchmark.casefold():
                 continue
-            if names.count(name) != 1 or not re.fullmatch(r"[a-z][\w.-]*", name):
+            if names.count(name) != 1 or not re.fullmatch(r"[a-z][\w.-]*(?:@\d+)?", name):
                 continue
             groups = list(_groups(lines[i+1:], header, column))
             if not groups:
@@ -166,6 +178,10 @@ def benchmark_tables(text, words, benchmark=None):
                 continue
             _, caption, number = min(nearby)
             for group, start, members in groups:
+                # This reader only models one header per measurement. A
+                # merged or multi-word header needs human interpretation.
+                if members[0]["shape"][0] != len(names):
+                    continue
                 yield {
                     "start": start, "end": max(m["end"] for m in members),
                     "benchmark": column.text, "column_box": column.box, "header": _label(header),

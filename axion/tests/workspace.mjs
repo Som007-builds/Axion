@@ -9,10 +9,24 @@ const browser = await chromium.launch({ channel: process.env.AXION_TEST_BROWSER 
 try {
   const ctx = await browser.newContext()
   const network = []
+  const searches = []
   const errors = []
   await ctx.route('**/*', async (route) => {
     const req = new URL(route.request().url())
     if (req.origin === url.origin && !req.pathname.startsWith('/api/')) return route.continue()
+    if (req.origin === 'https://api.crossref.org' && req.pathname === '/works') {
+      const query = req.searchParams.get('query.bibliographic')
+      searches.push(query)
+      assert.deepEqual([...req.searchParams.keys()], ['query.bibliographic', 'select', 'rows'])
+      assert.equal(route.request().headers().referer, undefined)
+      if (query === 'offline') return route.abort()
+      const record = { DOI: '10.1234/example', title: ['A synthetic paper'] }
+      const items = query === 'empty' ? [] : [record, record, { title: ['Missing DOI'] }]
+      return route.fulfill({
+        headers: { 'Access-Control-Allow-Origin': '*' },
+        json: { message: { items } },
+      })
+    }
     network.push(req.pathname)
     await route.abort()
   })
@@ -56,6 +70,32 @@ try {
     .waitFor()
   await page.getByText('Previous plans (1)').click()
   await page.getByText(oldQuestion, { exact: true }).filter({ visible: true }).waitFor()
+  await click('Find papers')
+  assert.equal(await field('Public search terms').inputValue(), '')
+  assert.deepEqual(searches, [])
+  await field('Public search terms').fill('sampling comparison')
+  await click('Search Crossref')
+  await page.getByText('Keep or exclude').click()
+  await field('Reason for this choice').fill('Reports a comparable baseline')
+  await click('Keep')
+  await page.getByText('Reading list (1)').waitFor()
+  await checkWidth()
+  await page.reload()
+  await click('Papers')
+  await click('Find papers')
+  await page.getByText('Reading list (1)').waitFor()
+  await page.getByText('Reconsider').click()
+  await field('Reason for this choice').fill('Different population')
+  await click('Exclude')
+  await page.getByText('Reading list (0)').waitFor()
+  await field('Public search terms').fill('empty')
+  await click('Search Crossref')
+  await page.getByText(/empty search cannot establish/).waitFor()
+  await field('Public search terms').fill('offline')
+  await click('Search Crossref')
+  await page.getByText(/Search failed/).waitFor()
+  await page.getByRole('button', { name: /sampling comparison/ }).click()
+  await page.getByText('Exclude · Different population').waitFor()
   await click('New project')
   await click('I have a draft')
   await field('Project title (optional)').fill('Replication')
@@ -168,6 +208,7 @@ try {
     0,
   )
   assert.deepEqual(network, [])
+  assert.deepEqual(searches, ['sampling comparison', 'empty', 'offline'])
   assert.deepEqual(errors, [])
   console.log(
     'PASS · onboarding, revision history, PDFs, search, pins, notes, decisions, export, browser isolation, stale writes, deletion and offline requests',

@@ -5,12 +5,20 @@ import { indexPdf, openPdf } from './pdf'
 import { original, type Upload as UploadFile } from './storage'
 import type { Editor } from './workspace'
 import s from './workspace.module.css'
+import { Discovery } from './discovery'
 
-export type Location = { hash?: string; page?: number; search?: string; quote?: string }
+export type Location = {
+  hash?: string
+  page?: number
+  search?: string
+  quote?: string
+  discover?: boolean
+}
 
 export function Papers({ target, notes, ...editor }: Editor & { target: Location; notes: () => void }) {
   const { p, save } = editor
   const [location, setLocation] = useState(target)
+  const [discover, setDiscover] = useState(!!target.discover)
   const [query, setQuery] = useState(target.search || '')
   const [status, setStatus] = useState('')
   const [issues, setIssues] = useState<string[]>([])
@@ -67,7 +75,15 @@ export function Papers({ target, notes, ...editor }: Editor & { target: Location
           Add PDFs
         </button>
       </div>
-      <p>Up to 30 MB and 300 pages per PDF. Files stay in this browser.</p>
+      <div className={s.modes}>
+        <button aria-pressed={!discover} onClick={() => setDiscover(false)}>
+          My PDFs ({p.papers.length})
+        </button>
+        <button aria-pressed={discover} onClick={() => setDiscover(true)}>
+          Find papers
+        </button>
+      </div>
+      <small>Up to 30 MB and 300 pages per PDF. Files stay in this browser.</small>
       <p role="status">{status}</p>
       {issues.length > 0 && (
         <div className={s.warning} role="alert">
@@ -76,7 +92,9 @@ export function Papers({ target, notes, ...editor }: Editor & { target: Location
           ))}
         </div>
       )}
-      {p.papers.length === 0 ? (
+      {discover ? (
+        <Discovery {...editor} />
+      ) : p.papers.length === 0 ? (
         <div className={s.empty}>
           <h2>Start with one source</h2>
           <p>{p.draft || p.plans[0].task}</p>

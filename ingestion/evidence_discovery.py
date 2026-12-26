@@ -17,10 +17,11 @@ from utils.source_text import normalize_text, segment_sentences
 _COUNT = re.compile(
     r"(?<![\w.,])([1-9]\d{0,6})\s+((?:(?:independent|different|answer|reasoning|"
     r"sampled|candidate|generated)\s+){0,2}(?:outputs|samples|paths|generations|"
-    r"completions|responses|solutions|chains|decodes))\b", re.I)
+    r"completions|responses|solutions|chains|decodes|rollouts|candidates|frames))\b", re.I)
 _SCOPE = re.compile(
-    r"\b(?:per|for each|for every|in each|for all)\s+"
-    r"(question|problem|example|prompt|input|run|dataset|task)s?\b", re.I)
+    r"\b(?:per|for each|for every|in each|for all|from each)\s+"
+    r"(?:(?:[\w]+-[\w-]+|teacher|student|generated|training|test)\s+)?"
+    r"(question|problem|example|prompt|input|run|dataset|task|chain|video|sample|policy)s?\b", re.I)
 _CHANGE = re.compile(r"\bfrom\s+(\d+(?:\.\d+)?)\s*%\s+to\s+(\d+(?:\.\d+)?)\s*%", re.I)
 _REFERENCE = re.compile(r"\btable\s+(\d+)\b", re.I)
 _STOP = set("a an the of on is how did were in by at to for and what which with does this are".split())
@@ -58,9 +59,18 @@ def sampling(sentence):
                  flat[:count.start()], re.I):
         return
     # Do not turn a temperature like "T = 1 samples" into a sample count.
-    if re.search(r"\b(?:T|temperature)\s*=\s*$", flat[:count.start()], re.I):
+    prefix = flat[:count.start()]
+    if re.search(r"\btemperature\s*=\s*$", prefix, re.I):
         return
     unit = scope[1].lower()
+    if re.search(r"\bT\s*=\s*$", prefix, re.I) and not (
+            count[2].lower() == "frames" and unit == "video"):
+        return
+    # Do not borrow a denominator from an unrelated measurement in a later clause.
+    if count.end() <= scope.start():
+        between = flat[count.end():scope.start()]
+        if re.search(r"[;,:.!?]|\d|\b(?:and|but|while|with|or)\b", between, re.I):
+            return
     fields = {"count": int(count[1]), "object": count[2], "scope": scope[0],
               "unit": unit, "training_context": bool(re.search(r"\btraining\b", flat, re.I))}
     runs = re.search(r"\b(?:over|across)\s+(\d+)\s+runs\b", flat, re.I)

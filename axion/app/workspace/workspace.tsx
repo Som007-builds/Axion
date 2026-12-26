@@ -163,7 +163,9 @@ export default function Workspace() {
               </span>
               <details>
                 <summary>Private project record</summary>
-                <p>Includes your draft, notes, pins and decision history. Keep original PDFs separately.</p>
+                <p>
+                  Includes your draft, notes, pins and decision history. Keep original PDFs separately.
+                </p>
                 <button className={s.link} disabled={busy} onClick={() => exportRecord(editor.p)}>
                   Download private JSON
                 </button>
@@ -429,7 +431,9 @@ function Overview({
           <div className={s.actions}>
             <button
               className={s.primary}
-              onClick={() => go(step.view, { search: step.search }, step.view === 'Overview')}
+              onClick={() =>
+                go(step.view, { search: step.search, discover: step.discover }, step.view === 'Overview')
+              }
             >
               {step.action}
               <ArrowRight size={16} />

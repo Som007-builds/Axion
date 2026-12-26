@@ -1,6 +1,22 @@
 export type View = 'Overview' | 'Papers' | 'Notes' | 'Decisions'
 export type Plan = { question: string; constraint: string; task: string; why: string; date: string }
 export type Paper = { hash: string; name: string; pages: string[] }
+export type Citation = { doi: string; title: string; publication: string; year?: number }
+export type LiteratureSearch = {
+  id: string
+  date: string
+  question: string
+  query: string
+  source: 'Crossref'
+  results: Citation[]
+}
+export type Screening = {
+  date: string
+  search: string
+  doi: string
+  choice: 'Keep' | 'Exclude'
+  reason: string
+}
 export type Pin = { hash: string; page: number; quote: string }
 export type Note = { id: string; body: string; date: string; pin?: Pin }
 export type Decision = {
@@ -25,6 +41,8 @@ export type Project = {
   notes: Note[]
   decisions: Decision[]
   taskDone: boolean
+  searches?: LiteratureSearch[]
+  screening?: Screening[]
 }
 
 export const now = () => new Date().toISOString()
@@ -67,7 +85,14 @@ export function decisionHeads(p: Project) {
   return p.decisions.filter((d) => !old.has(d.id))
 }
 
-export type Step = { title: string; why: string; action: string; view: View; search?: string }
+export type Step = {
+  title: string
+  why: string
+  action: string
+  view: View
+  search?: string
+  discover?: boolean
+}
 export function nextSteps(p: Project, short: boolean): Step[] {
   const plan = p.plans[0]
   const decision = decisionHeads(p)[0]
@@ -94,8 +119,25 @@ export function nextSteps(p: Project, short: boolean): Step[] {
     })
   }
   if (!p.papers.length) {
+    const kept = shortlist(p)
+    if (!p.draft && !kept.length && !p.taskDone) {
+      steps.push({
+        title: 'Find a first paper to read',
+        why: 'Try two or three terms from your question. Start with a study that names the outcome you plan to check.',
+        view: 'Papers',
+        action: 'Find papers',
+        discover: true,
+      })
+    }
     steps.push({
-      title: short ? 'Choose one paper to read' : p.taskDone ? 'Bring in the first source' : plan.task,
+      title: kept.length
+        ? 'Read “' + kept[0].title + '”'
+        : short
+          ? 'Choose one paper to read'
+          : p.taskDone
+            ? 'Bring in the first source'
+            : plan.task,
+      discover: !!kept.length,
       why: p.draft ? 'A source lets you check your draft wording against the actual result.' : plan.why,
       action: 'Go to papers',
       view: 'Papers',
@@ -156,6 +198,21 @@ export function nextSteps(p: Project, short: boolean): Step[] {
       view: 'Notes',
     })
   return steps
+}
+
+export function shortlist(p: Project) {
+  const seen = new Set<string>()
+  const kept: Citation[] = []
+  for (const entry of p.screening ?? []) {
+    if (seen.has(entry.doi)) continue
+    seen.add(entry.doi)
+    if (entry.choice === 'Keep') {
+      const search = p.searches?.find((s) => s.id === entry.search)
+      const citation = search?.results.find((item) => item.doi === entry.doi)
+      if (citation) kept.push(citation)
+    }
+  }
+  return kept
 }
 
 export function matches(papers: Paper[], search: string) {

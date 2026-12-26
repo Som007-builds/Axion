@@ -21,6 +21,12 @@ Open [the workspace](http://127.0.0.1:3187/workspace). Use the same browser prof
 
 Save edits explicitly before switching projects or reloading. The local alpha does not sync browser profiles or devices.
 
+### P4 addition · Find papers
+
+Open **Papers → Find papers**. Enter public keywords, then choose **Search Crossref**. This optional online search sends the terms directly to [Crossref](https://www.crossref.org/documentation/retrieve-metadata/rest-api/tips-for-using-the-crossref-rest-api/). Axion requests the first five metadata records and keeps distinct entries with titles and DOIs. The project question stays local unless you type it into the search box.
+
+Open a DOI to read the source. Choose **Keep or exclude** and record a reason. The latest choice per DOI controls the reading list. Revisit old queries in search history without contacting Crossref. Records and choice history are part of the private export. The supervisor brief still requires explicit evidence from your PDFs. This small search cannot establish novelty or complete coverage.
+
 ### Repeatable checks
 
 With the app running, use a second PowerShell window in `axion` to run `pnpm.cmd test:workspace http://127.0.0.1:3187`. This requires Edge. The test uses disposable browser contexts and browser-generated PDFs. It bypasses native dialogs and checks browser saves, source pins, revisions, downloads, storage isolation and deletion. Browser profile isolation does not establish the hosted account guarantees below.

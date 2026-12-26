@@ -146,6 +146,9 @@ export default function AxionWorkspace() {
               of the content column instead of sitting in the title row. */}
           <div className="flex items-center gap-3">
             <ThemeToggle />
+            <a className="shrink-0 border border-ink/30 bg-paper px-2 py-1 text-sm font-semibold text-ink hover:underline" href="/workspace">
+              Workspace
+            </a>
             <div className="min-w-0 flex-1">
               <CommandBar
                 onSubmit={handleCommandSubmit}

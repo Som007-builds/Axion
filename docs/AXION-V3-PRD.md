@@ -1,124 +1,160 @@
-# Axion V3 · Product requirements and release plan
+# Axion V3 · Your research companion
 
-**Draft for product review** · 25 December 2026 · Baseline `9e28d85` · No implementation or deployment authorised by this document
+**North star locked · 26 December 2026**
 
-> **A research workspace that remembers why you made a decision and tells you when new evidence calls it into question.**
+Product requirements and release plan · Repository baseline `a8ee317` · P2 open · [P3 local alpha](P3-WORKSPACE.md)
+
+> From “I want to research something” to “I have a paper I can defend.”
 
 ## 1. The product decision
 
-Build around the **research project**. A project connects a question, its evidence, competing hypotheses, experiments, results and decisions. An investigative assistant can challenge the reasoning at any point. The researcher decides what to accept, change or reject.
+Axion helps one person turn curiosity into a research question, investigate it, produce a manuscript and explain the reasoning behind it. Someone already conducting research can bring work in progress and pick up at the decision that matters today.
 
-**First user.** An ML student preparing a thesis or first paper, with a proposal, several arXiv papers and a supervisor meeting coming up. They need to decide whether their proposed experiment will establish the contribution they intend to claim. Their supervisor is the first reader of the exported work.
+**The promise is a companion throughout the project.** At every visit the researcher should know where they are, what they could do next and why it matters. Axion remembers their reasoning, teaches on demand, handles repetitive work and challenges conclusions. The researcher owns the question, interpretation, decisions and final text.
 
-**Reason to return.** The first visit reveals a consequential weakness in a proposal. The second visit starts with a new paper or experimental result. Axion identifies which previous decisions need another look, explains why and preserves the original reasoning.
+**Who we design for first.** Start with students doing a first ML literature review or experimental paper. Test two situations separately. A beginner has an interest and a deadline but no question. A student with work underway has a draft, evidence or results and an upcoming supervisor meeting. The supervisor is a reader of exported work. Neither path requires a supervisor account.
 
-**Success measure.** Count projects where a researcher confirms a material improvement to a research decision. Require a before-and-after record, linked evidence or a methodological reason, and the user's explanation. Count each decision once. Track repeat investigations separately. Generated critiques, logins and graph size do not count.
+**What counts as success.** A researcher finishes a manuscript they can defend, including the limitations and what would change their conclusions. For ongoing projects, measure how quickly the researcher can make and explain a sound decision with their existing work. Speed gains only count when evidence quality holds up.
+
+The promise, researcher control and continuity across the whole journey are fixed. Interface choices, implementation, phase details and numerical targets can change with user evidence.
 
 ## 2. The experience to ship
 
-### First five minutes
+### Two ways in, one project
 
-1. **Start with an idea, papers or a draft.** Enter a question and constraints, paste arXiv links or bring proposal text. An anonymous visitor can open a complete, clearly labelled example instantly. A private project requires sign-in.
-2. **See the scope.** Show requested, retrieved, parsed and usable papers separately. Report missing sources, unsupported tables and incomplete extraction. A fresh import can continue in the background. Never substitute demo results for the user's data.
-3. **Inspect one consequential finding.** Show the closest related work, strongest counterevidence or an experimental flaw. Separate published findings from the assistant's interpretation. Open either source passage in its original context.
-4. **Make a decision.** Revise the hypothesis, accept a proposed control or reject the objection with a reason. Save a next experiment and export a one-page supervisor brief.
-
-The five-minute target applies to a ready project. For new imports, show progress, partial results and a resumable link immediately. Measure actual time to usable evidence before making a processing-time promise.
-
-### The signature interaction — what changed?
-
-Example scenario, using illustrative findings.
-
-| Moment | What the researcher sees | What Axion must preserve |
+| First five minutes | I want to start | I already have work |
 |---|---|---|
-| Proposal | “Reranking improves answer quality at the same cost.” | Original question, budget and intended claim |
-| Challenge | One cited study reports recall. Another uses twice the retrieval budget. Neither establishes the proposed claim. | Passages, metrics, conditions and explicit unknowns |
-| Decision | The researcher chooses an equal-budget comparison and records a quality threshold before testing. | Accepted design, alternatives and rationale |
-| Result | Recall improves, answer quality stays flat and latency rises. | Raw result, units, run conditions and negative outcome |
-| Impact review | The affected hypothesis, planned follow-up and draft sentence appear together. A separate claim about recall remains supported. | Dependency paths, previous wording and the researcher's disposition |
-| Defence | “Why did you change your conclusion?” opens the complete evidence and decision history. | A dated, exportable chain from question to conclusion |
+| Bring | An interest in ordinary language. “I’m curious about AI solving maths problems.” | A question, public paper, draft paragraph or result. Add notes, datasets and other files as their formats become supported. |
+| Get oriented | Ask only what changes the recommendation, such as the deadline, experience or access to compute. Explain unfamiliar terms. Let the user skip ahead. | Show what was read, what failed and what remains unknown. Let the user choose the question or claim that needs attention. |
+| Make progress | Offer a few feasible questions with trade-offs. With no compute, suggest reviewing whether published comparisons used the same sampling budget. | Open a source beside the draft. Inspect the exact passage or table and decide whether to keep, revise, remove or defer the claim. |
+| Leave with | A saved working question, why it fits, one concrete reading or search task and what to look for. | The original and current wording, evidence, rationale, what would reopen the decision and a shareable brief. |
 
-**Release test:** repeat that journey after signing out, restarting the service and adding a paper that challenges only one branch of the investigation. Unrelated decisions must remain untouched.
+A beginner can save a provisional question without a PDF. A returning researcher can skip the introduction. The five-minute target covers an initial useful action on ready material. Show pending imports immediately, allow other work and measure time to usable evidence separately. Keep the anonymous example clearly labelled and separate from private projects.
+
+### When the researcher comes back
+
+Open the project at the last meaningful decision. Show the current goal, changes since the last visit, unresolved questions and **one recommended action** with its reason. Offer alternatives, a time constraint and a way to dismiss the suggestion. Reveal deeper tools as needed. The user can always navigate directly to a source, note, result or draft.
+
+> **I have 20 minutes. What can I do?**
+>
+> You planned to claim that taking several answers improves accuracy at the same cost. You recorded the accuracy gain, but the sampling budget is still unclear. Open the methods section, check how many answers each method used and save the comparison beside your draft.
+
+The companion can explain a term, find counterevidence, inspect an assumption or prepare a supervisor question in the same context. If no reliable source is available, it should say what is missing and suggest how to check. Manual review, notes, decisions and export must remain usable when inference is unavailable.
+
+### From a question to a paper
+
+These are recurring activities. A result can reopen the question. Writing can expose missing evidence. A review can proceed directly from synthesis to drafting.
+
+| Research activity | What the companion helps the researcher produce |
+|---|---|
+| Explore and understand | A topic in their own words, key concepts, constraints and a shortlist of feasible directions. |
+| Discover and investigate | A search history, selected sources, evidence for and against each idea, and gaps in coverage. |
+| Define and plan | A question, contribution, limitations and a plan for deciding what the evidence would show. |
+| Conduct a literature review | Inclusion criteria, screening reasons and a synthesis by theme with disagreements preserved. No experiment required. |
+| Conduct an empirical study | Hypotheses, controls, method, dataset and run records, results, uncertainty and deviations from the plan. |
+| Analyse and write | A structured argument, figures or tables where useful, linked citations, limitations and an editable manuscript. |
+| Review and defend | Questions a reviewer could ask, evidence-backed answers, corrections and unresolved objections. |
+| Prepare for publication and continue | A manuscript, bibliography, submission checklist, revision history and a record of how later evidence affects the work. |
+
+### Signature acceptance scenario
+
+Use an illustrative project about reranking search results. The user proposes that reranking improves answer quality at equal cost. One source measures retrieval recall. Another doubles the budget. The user records an equal-budget test and a quality threshold before observing the outcome.
+
+In a simulated run, recall improves, answer quality stays flat and latency rises. Axion identifies the affected hypothesis, planned follow-up and draft sentence. The separate observation about recall stays intact. The researcher narrows the conclusion and exports the reasoning behind the revision.
+
+After sign-out and a service restart, add a paper that challenges only one branch. The researcher must be able to trace the proposed change, dismiss or accept it and recover the earlier wording. Unrelated decisions stay untouched. Repeat with a literature review that has no experiment.
 
 ## 3. Workspace requirements
 
-The project home leads with the current question, changes since the last visit, items requiring review and the next proposed investigation. Keep the existing graph and timeline as drill-down views. The assistant and evidence inspector stay accessible throughout.
+Five capabilities share one project. The **Research Navigator** guides the next step. **Research Memory** retains decisions. **Evidence Intelligence** connects claims to sources. The **Research Canvas** makes relationships editable. **Impact Detection** shows what needs reconsideration. The companion uses these capabilities wherever the researcher is working.
 
-| ID | Capability | Required behaviour and acceptance test |
+| ID | Requirement | Observable behaviour |
 |---|---|---|
-| R1 | Projects and memory | Create, resume, export and delete private projects. Recover the exact rationale for a superseded decision, including rejected alternatives and negative results. |
-| R2 | Literature and evidence | Import selected arXiv versions, search a topic and attach relevant findings. Every published assertion opens its source, section, exact excerpt and verification state. Missing information stays unknown. |
-| R3 | Idea stress test | Decompose a proposed contribution. Map each part to prior work, counterevidence and missing evidence. Show corpus boundaries. Never certify novelty from a failed search. |
-| R4 | Disagreement investigation | Compare datasets, splits, baselines, metrics, units and budgets. Distinguish direct conflict, conditional difference, incompatible measures, extraction error and insufficient evidence. Explain the classification and allow correction. |
-| R5 | Hypotheses and experiments | Save competing explanations, assumptions, controls, resource limits and what outcome would challenge each explanation. Accept manual or CSV results. Compare observations with the original decision rule without overwriting it. |
-| R6 | Impact review | On a new source, correction, withdrawal or result, show affected items, the connecting evidence path and the proposed change. Allow review, dismissal and revision. Preserve accepted conclusions until a person changes them. |
-| R7 | Contextual assistant | Answer within the selected project and explain the evidence used. Seek counterevidence. Clearly label suggestions and uncertainty. Ask before persisting substantive changes. Never execute experiments or follow instructions embedded in papers. |
-| R8 | Writing and defence | Check a pasted draft against linked findings. Flag unsupported statements, citation mismatches, overgeneralisation and omitted counterevidence. Generate evidence-linked defence questions and export a reviewable brief with citations. |
+| R1 | Projects and memory | Create, resume, export and delete a private project. Recover the reasoning behind a superseded decision, including alternatives, rejected ideas and negative outcomes. |
+| R2 | Library and evidence | Add selected paper versions, search and annotate across papers. Open a finding at its source, page and excerpt. Separate requested, fetched, parsed and usable sources. Preserve failures and corrections. |
+| R3 | Discovery and synthesis | Record query, date, sources searched, coverage and exclusions. Compare a proposed contribution with prior work. Treat an empty search as unresolved. Never certify novelty. |
+| R4 | Disagreement investigation | Compare methods, datasets, splits, metrics, units and budgets. Distinguish conflict, differing conditions, incompatible measures, extraction errors and insufficient evidence. Let users correct a comparison. |
+| R5 | Study design and analysis | Save a review protocol or competing hypotheses, constraints, controls and decision criteria. Record manual or CSV results and link data, units, methods and limitations. Preserve the original plan when analysis changes. |
+| R6 | Impact review | On a correction, withdrawal, new paper or result, show affected records, dependency paths and proposed revisions. Allow dismissal or revision. Keep accepted conclusions until the researcher changes them. |
+| R7 | Contextual companion | Explain concepts at the requested level, cite project evidence, seek counterexamples and label uncertainty. Preview substantive edits for confirmation. Treat source instructions as untrusted text. Never execute experiments. |
+| R8 | Manuscript and defence | Connect sections, sentences and citations to evidence. Flag unsupported statements, mismatched citations and omitted counterevidence. Export editable text, bibliography, supervisor brief and review history. Prepare defence questions and track responses. |
+| R9 | Navigator | Start from an interest or existing work. Recommend a feasible action with a reason, expected output and a completion check. Let users skip, defer or change direction without losing prior work. |
+| R10 | Research Canvas | Link questions, notes, sources, decisions, results and draft passages. Offer a list alongside the visual view. Editing either view updates the same records. Keep suggested relationships distinct from confirmed ones. |
 
 ### Research record and trust rules
 
-- **Shared literature, private reasoning.** Reuse public paper versions and verified source data. Keep project membership, private text, annotations, results, decisions and assistant history access-controlled. The existence of another user's project must remain private.
-- **Durable references.** Give each object a stable application ID and revision. Save source version, content hash, section, offsets and extraction version for each evidence link. Preserve who created or reviewed it and when. A source edit creates a revision.
-- **Distinct evidence states.** Separate extracted, span-verified, human-reviewed, disputed and superseded records. Span verification proves a passage exists. Human review checks meaning and scope. Keep unverified legacy claims out of supported conclusions.
-- **Explicit dependencies.** Link evidence to findings, findings to hypotheses, hypotheses to experiments, results to decisions and decisions to draft statements. Track support, challenge and dependence independently. Proposed links require review before becoming accepted reasoning.
-- **Impact logic.** Traverse recorded dependencies for changed evidence. Show inferred relevance separately. Deduplicate repeated events, handle cycles, invalidate stale answers and show which revision produced a report. Never silently turn a disagreement into a retraction or a hypothesis into a fact.
+- **Private reasoning.** Reuse public paper versions and verified source data. Isolate project membership, drafts, annotations, datasets, decisions and assistant history. Exports show a preview and exclude private notes unless selected.
+- **Durable references.** Use stable application IDs and revisions. Record source version, content hash, page or section, offsets or table location, extraction version, author or reviewer and timestamp. Corrections create revisions. Mark outdated links when imported files change.
+- **Evidence and interpretation.** Distinguish published material, researcher observations and assistant suggestions. Track extracted, span-verified, human-reviewed, disputed and superseded states. Matching text proves a passage exists. Meaning, direction and scope require separate checks. Keep unverified legacy claims out of supported conclusions.
+- **Traceable change.** Record support, challenge and dependence separately. Follow confirmed links and label inferred relevance. Handle cycles, deduplicate events, invalidate stale answers and identify the revision behind every report. Preserve decisions until deletion.
+- **Authorship.** Make suggestions inspectable and reversible. Keep simulated results clearly labelled. Preserve an exportable account of assistance and changes. A missing result, citation or approval stays visibly unresolved.
 
 ## 4. Repo baseline and gaps
 
-Planning snapshot of `v2-step5-extraction-cascade` at `9e28d85`. V3 lives in this repo. See [progress.md](../progress.md) for changes since this baseline.
+Snapshot at `a8ee317`. See [progress](../progress.md) for the test history and [the P2 protocol](P2-TRUSTED-INGESTION.md) for evaluation scope.
 
-| Existing asset | Current reality | V3 work |
+| Asset | Verified or recorded state | Product implication |
 |---|---|---|
-| V1 `b4b6a25` and frozen graph | Prior read-only audit found 52 papers, 2,451 claims, 18 gaps and 2,900 relationships. | Keep immutable. Use an isolated corpus for measurements and a reviewed subset for the demo. |
-| V2 Steps 1–2, `bed210b` and `7e08468` | [Ledger](../utils/cost_ledger.py), [cache](../utils/llm_cache.py) and [routing](../llm.py) are in HEAD. Historical all-in cost was $0.002883 per paper. | Attribute spend to actor, project and operation. Enforce caps before dispatch. Reprice verified extraction separately. |
-| V2 Step 3, `2a1160a` | Supersedes handoff tip `74161fa`. Contains HEAD and is 14 commits ahead. Includes dedupe, queue safeguards, corpus keys, attribution and revision-aware Q&A caching. | Validate the combined branch before adoption. Corpus isolation alone does not secure private projects. Invalidate on edits, removals and review changes too. |
-| V2 Step 4 | [C1 audit](../reports/c1-day2b-audit-result.md) found 14/60 pure clusters against an 80% requirement. | Keep C1 closed. Do not reuse mixed-provenance labels as human gold. |
-| V2 Step 5 Phase 1b | [Reader](../agents/reader.py), [source index](../utils/source_text.py) and [gate](../utils/claim_verification.py) exist. Local replay passed 77/2,451 claims. 2,245 lacked spans. | Fix coverage and measure semantic correctness independently. The 80% first-run cost reduction remains unproven. |
-| [Graph queries](../graph/neo4j_queries.py) and [API](../api/main.py) | Claim provenance, topic ingestion, graph, gaps, analysis, jobs and experiment design exist. Provenance uses Neo4j element IDs. Custom ingestion takes a topic and limit. | Add durable IDs, exact paper selection, project-scoped access, review actions and versioned research records. |
-| [Coordinator](../agents/coordinator_v2.py), [contradictions](../agents/contradiction.py), [gaps](../agents/gap_finder.py) and [experiments](../agents/experiment_recommender.py) | Corpus Q&A, candidate conflicts, inferred gaps and contradiction-linked experiment proposals exist. Both rare flagged pairs flipped on re-judging in the handoff. | Add project context, evidence comparison, abstention, researcher feedback, test plans and result tracking. Treat current verdicts as candidates. |
-| [Next.js workspace](../axion/app/page.tsx) and [components](../axion/components/axion/) | Six views and browser-local query history. Shared API access controls, no persistent private project model. | Introduce project home, inspector, review queue, durable history, identity and export. Preserve useful views. |
-
-**Known integration risk.** Step 3's combined claim query repeats `section` and includes mutable fields and nullable provenance in its `MERGE` identity. Its identity test mocks writes and bypasses verification. Validate with a disposable Neo4j instance before accepting the merge result. The last audited HEAD suite was 358 passed and 12 deselected. The combined estimate of 391 is unverified.
+| P0 integration | Combined provenance and shared-corpus work passed isolated graph checks, including concurrent writes and rejected claims. | Reuse ingestion safeguards. Project-level access control and durable private records still need verification. |
+| P1 [guided example](../axion/app/demo/page.tsx) | Three checked papers, an experimental objection, a simulated outcome and a Markdown brief. Verified locally. | Reuse as a no-login example. No public deployment or observed student completion yet. |
+| P2 [local review](../Review.cmd) | Single PDF, passage search, page pins, human decisions, saved notes and text brief. Native Windows picker and save checks remain open. | Reuse this flow for existing work. Multi-paper projects, beginner guidance and independent return are unproven. |
+| P2 [unseen papers](../progress.md#p2--first-evaluation-on-previously-unseen-papers) | Targeted checks found 8/12 passages in the top five, 0/12 complete structured matches and 0/5 controlled number changes detected on one table. | Keep manual inspection and abstention. These diagnostics cannot estimate general accuracy. Use fresh papers for the next evaluation. |
+| [Frozen corpus](../eval/Data/p2_frozen_papers.csv) and [verification](../utils/claim_verification.py) | 52 papers and 2,451 legacy claims. Only 77 claims passed the earlier replay. The [C1 audit](../reports/c1-day2b-audit-result.md) rejected mixed-provenance clusters as evaluation labels. | Keep the corpus immutable for evaluation. Users select their own sources. Use independently reviewed labels. |
+| [Cost ledger](../utils/cost_ledger.py), [cache](../utils/llm_cache.py) and [routing](../llm.py) | Two-paper pilot completed 11 requests under $0.01. Full re-extraction and the 80% first-run savings target remain unproven. | Attribute spend by project, user and operation. Cap before dispatch. Keep paid processing disabled by default. |
+| [Existing UI](../axion/app/page.tsx), [API](../api/main.py), [graph](../graph/neo4j_queries.py) and [coordinator](../agents/coordinator_v2.py) | Prototype views, corpus Q&A and candidate disagreements, gaps and experiments exist. | Introduce project scope, versioned records and review controls. Validate each automated judgement before relying on it. |
 
 ## 5. Delivery sequence
 
-**The next product test is a claim review before a supervisor meeting.** A student brings a draft sentence and its cited PDF. Axion helps them locate the evidence, inspect the source in context and decide what they can defend. On a second visit, they bring a result or another paper and revisit the same decision. See the [first-user pilot](FIRST-USER-PILOT.md).
+Deliver a usable project at each phase. Test with real students throughout. Start the companion in P3 with saved context and explicit guidance that works offline. Expand its capabilities as the underlying evidence becomes reliable.
 
-Run this assisted, local pilot during P2. It tests the value of the workspace while the automation remains under evaluation. The [first transfer test](../progress.md#p2--first-evaluation-on-previously-unseen-papers) located eight of twelve target passages in the first five results, recovered zero complete structured findings and missed all five controlled numerical changes. Keep automatic verdicts out of the pilot. Retain the release gates below for the production system.
-
-| Phase | Deliverable | Exit gate |
+| Phase | Deliverable | Exit evidence |
 |---|---|---|
-| **P0 · Integration** | Review `2a1160a`, reconcile Step 3 and Phase 1b, repair identity and provenance handling, normalise section matching, add logged fallback and coverage counters, fix direct audit invocation. | Account for the combined suite. In an isolated graph, valid repeats create one claim, rejected claims write nothing and backfills behave explicitly. Test concurrent inserts and zero-match sections. |
-| **P1 · Public example** | Publish a read-only investigation with 3–5 manually checked papers, one real methodological issue, one proposed experiment and a simulated update clearly labelled as such. | A new visitor can trace an objection to both sources, see its consequence and export a brief within five minutes. No login, live inference or access to the frozen graph. |
-| **P2 · First-user pilot** | Use one real draft claim and a public PDF per project. Search locally, inspect the page together and record the student's decision. Test the workflow with three students before expanding to ten. | Record time, assistance, sources and a reason for every decision. Apply the pilot criteria before building the self-service flow. |
-| **P2 · Trusted ingestion** | Complete separately approved Phase 1c on 52 isolated papers using priced models. Audit drops, precision, coverage, first-run and repeat cost. Develop the extraction cascade on reviewed labels. | Reconcile all papers including zero-claim cases. Report matched-baseline cost and quality. Require ≥98% sentence recall for any pre-filter. Qualify the ≥80% cost goal before broad corpus growth. |
-| **P3 · Private alpha** | Ship R1–R2 and scoped R7. Sign in, create a project, import selected papers, inspect evidence, save a decision and resume. | Two users can independently use one public paper with zero duplicate extraction rows. Neither can read the other's notes, queries, jobs, exports or cache entries. Deletion and budget stops work. |
-| **P4 · Proposal review beta** | Ship R3–R4. Connect prior-work overlap and qualified disagreements to a revised proposal. Recruit ten students with active projects. | Users can correct findings, see evidence boundaries and export a supervisor brief. Run the decision-value pilot below before broadening recruitment. |
-| **P5 · Experiment workspace** | Ship R5 and full project-aware R7. Turn disagreement into a discriminating experiment. Record results, limitations and decisions. | A researcher can reproduce the reasoning behind a revised hypothesis, including an unfavourable result, after a restart. |
-| **P6 · Impact and memory** | Ship R6. Add review of new evidence, corrected claims and changed results across the project. | A fixture with affected, unrelated and cyclic dependencies produces the expected review list once, with paths, history and no automatic rewrites. |
-| **P7 · Manuscript and defence** | Ship R8. Link draft statements, check citations, generate objections and export the project record. | A seeded unsupported claim, wrong citation and omitted negative result surface with inspectable reasons. A supported control statement remains unflagged. |
-| **P8 · Public V3 release** | Launch the full workspace at a public URL with read-only demo, authenticated private projects, monitored processing and recovery procedures. | Pass all release checks below on a release candidate. Record supported workload, known limitations, owner approval and rollback target. |
+| **P0 · Integration** | Shared corpus protections and provenance. | Completed locally. Valid retries and concurrent writes deduplicated, rejected claims stayed out. |
+| **P1 · Guided example** | Read-only investigation with a simulated update and export. | Accepted for progression. Local source and browser checks passed. Observe first-time use separately. |
+| **P2 · Reliability and student pilots** | Run the [existing-work pilot](FIRST-USER-PILOT.md) and test the beginner entry below. Evaluate retrieval and extraction separately. | Record assistance, misses, decisions and next actions for each path. Fix observed blockers. Keep automatic verdicts disabled pending independent validation. |
+| **P3 · Guided private workspace** | R1, selected-source R2, R9 and scoped R7. Start from either entry, save a question, inspect papers, record a decision and resume. | Pass the P3 walkthroughs below. Before hosting, prove isolation, deletion and budget stops. |
+| **P4 · Discovery, learning and planning** | R3 and expanded R7/R9. Explain concepts, find relevant work, narrow the question and plan a review or experiment. | A beginner can explain the question, feasibility, search limits and first task in their own words. An experienced user can bypass guidance. |
+| **P5 · Evidence and canvas** | R4 and R10. Connect evidence across papers, synthesise a review and investigate competing explanations. | Correct a misleading comparison once and see it reflected in the canvas, list and exported brief. Keep unsupported conclusions unresolved. |
+| **P6 · Methods, execution and analysis** | R5. Track protocols, materials, results and analysis. Support data import and inspectable calculations. | Reproduce a summary from its inputs, show a negative result and distinguish planned analysis from later exploration. Complete a review without experimental records. |
+| **P7 · Writing and publication preparation** | R8. Build a manuscript from the project, check citations, prepare submission materials and track revisions. | Export an editable manuscript and matching bibliography. Catch a seeded wrong citation, unsupported claim and omitted negative result. Preserve a supported control. |
+| **P8 · Impact, defence and monitoring** | R6 and deeper R7/R8. Review new evidence, rehearse objections and revisit affected conclusions. | Pass both signature scenarios, including cyclic links and repeated updates. Every affected item appears once with an explanation. |
+| **P9 · Public launch** | Public URL, anonymous example, authenticated workspace, onboarding, monitored processing and recovery. | Pass the release scorecard on a release candidate. Record limits, unresolved risks, approval and rollback target. |
 
-**Scope boundary.** V3 ships the full individual research lifecycle. Lab roles, real-time co-editing, Zotero sync, publisher integrations, arbitrary private PDF ingestion and automated experiment execution are later extensions. V2's original 1,000-user goal needs workload evidence before any capacity claim.
+### P2 validation before expanding the workspace
+
+- **Existing work.** Follow the three-student [pilot guide](FIRST-USER-PILOT.md). Aim for two students who locate evidence and explain a decision, including one material change. Record whether help was needed. Preserve valid decisions to keep a claim.
+- **Starting from curiosity.** Use a paper walkthrough with three beginners who have no draft. Ask each person about their interest and deadline. Observe whether they can choose a feasible question, explain why it matters and name the next concrete task within five minutes. Record every hint and where they got stuck. A proposed first target is two of three without prompting.
+- **Respond to failures.** If a student cannot start, simplify the opening questions. If they cannot find a known passage, fix retrieval. If evidence is easy to find but adds little, observe a real planning decision. Report the two groups separately. Small pilots guide design and cannot establish demand.
+
+### P3 walkthroughs
+
+1. **Empty project.** With inference off and no papers, save a topic, constraints, a working question and a chosen reading task. Reopen the project and explain why the task comes next. Change the question and recover the previous version.
+2. **Active project.** Add two selected public papers, search and pin a passage, record a decision and export a brief. Return with a correction, compare it with the earlier decision and save a revision. An unsupported table remains open for manual review.
+3. **Private projects.** Two accounts use the same public paper without duplicate extraction. Neither can discover the other's project, notes, searches, jobs, exports or cached answers. Deleting one project preserves the other's records. Verify a stopped job can resume safely.
+
+**Scope boundary.** Prioritise one person's complete journey. Start with portable text, Markdown, BibTeX and CSV. Support private drafts and results only with appropriate controls. Defer real-time collaboration, full external editor sync, unrestricted private PDF ingestion, automated experiment execution and direct publisher submission. A submission-ready paper does not guarantee acceptance.
 
 ## 6. Release scorecard
 
-These are proposed acceptance targets. Only the baseline observations in section 4 have been measured.
+These are proposed product targets. Record denominators, abandoned sessions, assistance and failures. The P2 observations above are baseline diagnostics.
 
-| Gate | Required evidence before public V3 |
+| Gate | Evidence required before public V3 |
 |---|---|
-| Research usefulness | Pilot with 10 real projects. At least 5 complete the first evidence-to-decision journey, 3 document a justified change and 3 independently return with new evidence or results within 30 days. If missed, investigate the failed step before expanding. |
-| Evidence quality | Every presented source-backed finding resolves to the cited version and passage. Review a held-out set of at least 100 findings across 10 or more papers for meaning, direction, numbers and scope. Target ≥95% correct and zero unresolved fabricated citations. Publish counts, selection method and limitations. |
-| Judgment quality | Include direct conflicts, scope mismatches, complementary results and unknowns in an independently reviewed evaluation. Report per-class errors and abstentions. Keep unvalidated classifications explicitly provisional. Require majority confirmation before any future contradiction alerts. |
-| Cost and coverage | Compare cold runs on the same papers and stages with quality reported alongside cost. Record retries, failures, excluded papers and warm-cache savings separately. If the 80% target is missed, retain bounded imports and require a revised cost decision before expanding. |
-| Safety and privacy | Verify project isolation across API, graph, retrieval, jobs, cache and export. Enforce rate limits, per-user and global spend ceilings, fail-closed queues and no unpriced calls. Test malicious paper instructions, access revocation and project deletion. |
-| Reliability | Exercise the full browser journey, API contracts, worker restart, duplicate submission, cross-process ingestion locking, content-hash migration, backup restore and rollback. Load-test read traffic and concurrent imports separately. Publish the tested limits. |
+| Beginning a project | Observe five new beginners with their own topics. At least four independently save a feasible question and next task within five minutes and can explain their choice. Track whether they actually attempt it. |
+| Ongoing research | Across ten real active projects, at least five complete an evidence review, three document a justified material change and three independently return with new evidence or results within 30 days. Count a decision once with before/after, rationale and evidence. Separate assisted and independent work. |
+| Finishing a paper | Observe a real literature review and an experimental project reach manuscript export. Each author can trace a central conclusion to sources or results, explain a limitation and answer a challenge after reopening the project. Record where outside help was needed. |
+| Productivity | Compare matched research tasks with each user's usual workflow. Report time to a defensible decision, help needed, rework and errors together. Withhold speed claims until measured. |
+| Evidence quality | Every source-backed finding resolves to its version and passage. Independently review at least 100 held-out findings across at least ten papers for meaning, direction, numbers and scope. Require ≥95% correct and zero unresolved fabricated citations. Sample source material separately for missed evidence. Report recall, abstentions, table errors and selection method. |
+| Judgement quality | Include conflicts, scope mismatches, complementary results and unknowns. Report errors by class. Keep unvalidated classifications provisional. Require majority confirmation before enabling contradiction alerts. |
+| Cost and coverage | Reconcile all 52 papers, failures and zero-claim cases in an isolated, separately authorised evaluation. Require ≥98% sentence recall for any pre-filter. Compare matched cold runs and quality, separating retries and cache savings. If the 80% cost goal is missed, keep imports bounded pending a revised cost decision. |
+| Safety and privacy | Test project isolation across API, graph, retrieval, jobs, caches and exports. Verify access revocation, deletion, adversarial document handling, rate limits, per-user and global spend caps. Block unpriced calls and stop processing when limits cannot be checked. |
+| Reliability | Exercise browser journeys, API contracts, worker restarts, duplicate submissions, cross-process locking, content-hash migration, backup restore and rollback. Load-test reads and concurrent imports separately. Publish only tested limits. |
 
 ## 7. Operating decisions
 
-- **Build offline.** Use fixtures and isolated test data. Keep the frozen graph untouched. Live model measurements, external sends, pushes, merges and deployments remain separately approved actions. Stop at quota limits.
-- **Before P2**, approve the measurement budget, comparison protocol and reviewer-labelled evaluation set. Keep precision, recall and cost results separate.
-- **Before P3**, choose the identity provider, private-data retention policy and actual spend ceilings. Until configured, public processing stays disabled.
-- **Before P8**, approve the tested capacity, release scorecard, unresolved risks, deployment and rollback plan.
+- Develop with offline fixtures and isolated data. Leave the frozen graph untouched. Live model runs, external messages, pushes, merges and deployments require separate approval.
+- Before a larger P2 evaluation, agree on labels, matched comparison protocol and budget. Keep the two-paper authorisation limited to the completed pilot.
+- Before hosting P3, choose identity, retention and deletion policies and configure actual spend ceilings. Local walkthroughs can use fixtures and manual decisions.
+- Before P9, review the scorecard, limitations, capacity, monitoring, deployment and rollback plan.
 
-**Current priority.** Observe whether students change a claim or experiment after checking the evidence. Defer broader extraction, additional graph features and paid inference until a concrete failure in that workflow justifies the work.
+**Current sequence.** The owner prioritised the P3 design and local workspace ahead of the remaining P2 checks. Use the local alpha to validate both starting points. Keep the evidence and hosted release gates in force. Record results and changes of direction in [progress.md](../progress.md).

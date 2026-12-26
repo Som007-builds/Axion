@@ -1,0 +1,203 @@
+export type View = 'Overview' | 'Papers' | 'Notes' | 'Decisions'
+export type Plan = { question: string; constraint: string; task: string; why: string; date: string }
+export type Paper = { hash: string; name: string; pages: string[] }
+export type Pin = { hash: string; page: number; quote: string }
+export type Note = { id: string; body: string; date: string; pin?: Pin }
+export type Decision = {
+  id: string
+  date: string
+  previous?: string
+  claim: string
+  wording: string
+  outcome: 'Keep' | 'Revise' | 'Remove' | 'Unresolved'
+  reason: string
+  reopen: string
+  sources: string[]
+}
+export type Project = {
+  id: string
+  topic: string
+  draft: string
+  revision: number
+  updated: string
+  plans: Plan[]
+  papers: Paper[]
+  notes: Note[]
+  decisions: Decision[]
+  taskDone: boolean
+}
+
+export const now = () => new Date().toISOString()
+export function directions(topic: string, constraint: string) {
+  const question = topic.trim().endsWith('?')
+  const t = question ? 'this question' : topic.trim().replace(/[.?!]+$/, '')
+  const limited =
+    /\b(no|without|limited|lack of)\b.{0,24}\b(gpus?|compute|funds?|budget|data|hardware)\b/i.test(
+      constraint,
+    )
+  return [
+    {
+      question: question
+        ? topic.trim()
+        : 'Where do studies on ' + t + ' agree, and where do their findings differ?',
+      why: limited
+        ? 'Given your resource limit, compare results already reported in two papers. You can check methods without rerunning experiments.'
+        : 'Compare published work using the same outcome. You can begin with two papers and no new experiments.',
+      task: 'Find two papers on ' + t + ' and note the outcome each one measures.',
+    },
+    {
+      question: question
+        ? 'How does the choice of method affect the answer to “' + topic.trim() + '”'
+        : 'How do different methods for studying ' + t + ' affect the results?',
+      why: 'Focus on one difference in how researchers measured the same thing. This can reveal a control worth testing.',
+      task: 'Read one methods section on ' + t + ' and record the baseline and what was held constant.',
+    },
+    {
+      question: question
+        ? 'When might the answer to “' + topic.trim() + '” change?'
+        : 'Under what conditions do findings about ' + t + ' stop applying?',
+      why: 'A single boundary, such as a population or dataset, gives a broad topic a manageable scope.',
+      task: 'Find a limitations section on ' + t + ' and pin one condition the authors did not test.',
+    },
+  ]
+}
+
+export function decisionHeads(p: Project) {
+  const old = new Set(p.decisions.map((d) => d.previous))
+  return p.decisions.filter((d) => !old.has(d.id))
+}
+
+export type Step = { title: string; why: string; action: string; view: View; search?: string }
+export function nextSteps(p: Project, short: boolean): Step[] {
+  const plan = p.plans[0]
+  const decision = decisionHeads(p)[0]
+  const latest = p.notes.find((n) => n.pin)
+  const keywords =
+    (p.draft || p.topic)
+      .slice(0, 400)
+      .match(/[\p{L}\d-]{4,}/gu)
+      ?.filter((w) => !/^(this|that|what|does|with|from|have|than|which|more|about)$/i.test(w)) ?? []
+  const term = keywords.find((k) =>
+    p.papers.some((s) => s.pages.some((t) => t.toLowerCase().includes(k.toLowerCase()))),
+  )
+  const steps: Step[] = []
+  if (decision && latest && latest.date > decision.date && !decision.sources.includes(latest.id)) {
+    steps.push({
+      title: 'Check your new evidence against the last decision',
+      why:
+        'You pinned another source after choosing “' +
+        decision.outcome +
+        '”. Check whether it changes your reasoning. ' +
+        decision.reopen,
+      action: 'Review decision',
+      view: 'Decisions',
+    })
+  }
+  if (!p.papers.length) {
+    steps.push({
+      title: short ? 'Choose one paper to read' : p.taskDone ? 'Bring in the first source' : plan.task,
+      why: p.draft ? 'A source lets you check your draft wording against the actual result.' : plan.why,
+      action: 'Go to papers',
+      view: 'Papers',
+    })
+  } else if (!latest) {
+    steps.push({
+      title: term
+        ? 'Look for “' + term + '” in your papers'
+        : 'Pin one page that bears on your question',
+      why: 'Start with one passage. Check its context on the original page before using it as evidence.',
+      action: 'Inspect papers',
+      view: 'Papers',
+      search: term,
+    })
+  } else if (!decision) {
+    steps.push({
+      title: short ? 'Write one claim you can defend' : 'Decide what your evidence supports',
+      why:
+        'You saved a source on page ' +
+        latest.pin!.page +
+        '. Compare its conditions with your wording. Leave the claim unresolved if the evidence is thin.',
+      action: 'Record a decision',
+      view: 'Decisions',
+    })
+  } else {
+    steps.push({
+      title:
+        decision.outcome === 'Unresolved'
+          ? 'Look for the missing evidence'
+          : 'Try to challenge your conclusion',
+      why: decision.reopen || 'Look for a different method or outcome that would change your decision.',
+      action: 'Check another source',
+      view: 'Papers',
+    })
+  }
+  if (short)
+    steps.unshift({
+      title: 'Write down one thing you still need to check',
+      why:
+        'In five minutes, name one missing detail ' +
+        (decision ? 'that would change your last decision.' : 'about “' + p.topic + '”.'),
+      action: 'Write a note',
+      view: 'Notes',
+    })
+  steps.push({
+    title: 'Check the scope of your question',
+    why:
+      plan.constraint ||
+      'Choose a narrower method, outcome or population if the question feels too broad.',
+    action: 'Edit plan',
+    view: 'Overview',
+  })
+  if (!short)
+    steps.push({
+      title: 'Capture a possible objection',
+      why: 'Write down what might make your current interpretation wrong.',
+      action: 'Write a note',
+      view: 'Notes',
+    })
+  return steps
+}
+
+export function matches(papers: Paper[], search: string) {
+  const terms = search.trim().toLowerCase().split(/\s+/).filter(Boolean)
+  if (!terms.length) return []
+  return papers.flatMap((paper) =>
+    paper.pages.flatMap((text, index) => {
+      const lower = text.toLowerCase()
+      const pos = lower.indexOf(terms[0])
+      if (pos < 0 || !terms.every((t) => lower.includes(t))) return []
+      return [{ paper, page: index + 1, snippet: text.slice(Math.max(0, pos - 48), pos + 124) }]
+    }),
+  )
+}
+
+export function brief(p: Project) {
+  const plan = p.plans[0]
+  return [
+    '# ' + p.topic,
+    plan.question,
+    'Next task — ' + (p.taskDone ? 'Completed · ' : '') + plan.task,
+    ...decisionHeads(p).map((d) =>
+      [
+        '## ' + d.outcome + ' · ' + d.date.slice(0, 10),
+        'Original — ' + d.claim,
+        d.wording && 'Revision — ' + d.wording,
+        'Reason — ' + d.reason,
+        'Reopen when — ' + d.reopen,
+        ...d.sources.map((id) => {
+          const pin = p.notes.find((n) => n.id === id)?.pin
+          const paper = p.papers.find((s) => s.hash === pin?.hash)
+          return pin && paper
+            ? [
+                paper.name + ', PDF page ' + pin.page,
+                'SHA-256 ' + paper.hash,
+                pin.quote || '(Whole page. Inspect manually.)',
+              ].join('\n')
+            : ''
+        }),
+      ]
+        .filter(Boolean)
+        .join('\n\n'),
+    ),
+  ].join('\n\n')
+}

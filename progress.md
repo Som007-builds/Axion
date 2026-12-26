@@ -94,3 +94,20 @@ Update this log at every milestone, including failed checks and changes of direc
 - Both source spans passed the existing gate and fully covered their original probe ranges. Run `python -m scripts.p2_wang` to reproduce locally. The separate report is in `data/db/p2-wang-v1/findings.json`.
 - The first test run exposed a line-wrapped caption failure. After fixing it, **448 passed, 12 deselected, 1 warning** offline. Tests include changed counts, shifted columns, ambiguous model labels and incorrect deltas.
 - These targeted rules cover explicit sampling language and paired, left-aligned accuracy rows. They remain outside production ingestion. Review other papers and the accepted claims before scaling. The 52-paper run remains on hold.
+
+### P2 · Offline validation beyond Wang
+
+- Pushed the Wang fixes as `14d3168` and verified the remote branch. Ran [the transfer check](scripts/p2_transfer.py) twice with network access blocked. All 52 PDF hashes matched. The extractor stayed unchanged. The validation code and this entry are local.
+
+| Group | Papers | Pages | Candidates | Passed |
+|---|---:|---:|---:|---:|
+| Wang positive control | 1 | 24 | 2 | 2 |
+| Other pilot paper | 1 | 26 | 0 | 0 |
+| Outside the pilot | 50 | 1,261 | 0 | 0 |
+
+- **The two rules failed to generalize.** On eight source-selected examples across five other papers, discovery recovered 0/4 sampling details and 0/4 GSM8K comparisons. Supplied directly, all eight quotes passed the gate and all eight altered-number controls were rejected. These are diagnostic examples. Corpus recall and precision remain unknown.
+- Sampling examples included 30 answers per question (2207.05221 p. 14), 32 and 40 training paths in different setups (2210.11610 pp. 6 and 14), and 40 generations (2301.13379 p. 6). None used the exact Wang sentence form. Preserve whether counts apply to training, evaluation, a question or a run.
+- The table query used PaLM-540B and GSM8K. Regardless of model, no other page contained all three required labels with exact capitalization. Five pages matched ignoring case. The comparison examples in 2201.11903 p. 20, 2205.10625 p. 7, 2210.11610 p. 7 and 2301.13379 p. 7 also vary method labels, row grouping and whether a delta is printed.
+- **Review opportunity.** In 2205.10625 p. 7, the prose reports 60.97% for chain-of-thought on GSM8K. Table 11 reports 60.87%, repeated in Table 12 on p. 8. Both p. 7 sources give 62.39% for least-to-most. Neither comparison surfaced automatically. Show both passages and flag the discrepancy for review before a user cites the gain.
+- Next, retrieve relevant passages and tables by research question, then check row labels, column headings and experimental conditions against the source. Keep these eight examples for regression tests and reserve fresh papers for evaluation. Hold production rollout and paid extraction.
+- Reproduce with `python -m scripts.p2_transfer` in the project environment. **464 tests passed, 12 deselected, 1 warning**. Zero live LLM calls, $0 spend and no graph writes.

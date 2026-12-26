@@ -218,25 +218,7 @@
   border-block: 1px solid var(--cg-ink);
   padding: 30px 0;
 }
-.sample > svg {
-  width: 100%;
-  margin-bottom: 35px;
-  animation: trace 0.65s cubic-bezier(0.16, 1, 0.3, 1);
-}
-@keyframes trace {
-  from {
-    clip-path: inset(0 100% 0 0);
-  }
-  to {
-    clip-path: inset(0);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .sample > svg {
-    animation: none;
-  }
-}
-.sample h2 {
+.sample > div > h2 {
   font-size: clamp(32px, 3vw, 44px);
 }
 .sample p {
@@ -261,7 +243,8 @@
 }
 .tabs {
   margin: 0 0 34px;
-  gap: 36px;
+  gap: clamp(10px, 1.7vw, 28px);
+  flex-wrap: wrap;
 }
 .tabs button:hover,
 .modes button:hover,
@@ -430,16 +413,6 @@ fieldset .check span {
   .start {
     padding: 12px 0;
   }
-  .sample {
-    display: grid;
-    grid-template-columns: 1fr 2fr;
-    column-gap: 15px;
-    align-items: center;
-  }
-  .sample > svg {
-    grid-row: 1/4;
-    margin: 0;
-  }
   .sample p {
     font-size: 16px;
   }
@@ -492,6 +465,8 @@ fieldset .check span {
   .tabs {
     font-size: clamp(12px, 3.6vw, 14px);
     gap: 4px;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
   .modes button {
     gap: 4px;
@@ -509,13 +484,6 @@ fieldset .check span {
   .item {
     font-size: 14px;
     gap: 6px;
-  }
-  .sample {
-    display: block;
-  }
-  .sample > svg {
-    max-width: 170px;
-    margin: 0 auto 18px;
   }
   .start h1 {
     font-size: 47px;

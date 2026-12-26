@@ -29,8 +29,12 @@ test('all supported budgets keep ordered deadlines and positive task lengths', (
           if (i) assert(task.due >= milestones[i - 1].due)
         }
         assert.equal(milestones.at(-1).due, scope.deadline)
-        assert.equal(milestones.reduce((sum, task) => sum + task.minutes, 0), hours * 60)
+        assert.equal(
+          milestones.reduce((sum, task) => sum + task.minutes, 0),
+          hours * 60,
+        )
         assert.equal(milestones[2].task.includes('outside Axion'), path === 'Experiment' && ready)
+        assert.equal(milestones[2].view === 'Experiments', path === 'Experiment' && ready)
       }
     }
   }

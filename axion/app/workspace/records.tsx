@@ -1,5 +1,7 @@
 import { useState } from 'react'
 import { downloadText } from './download'
+import { pendingReviews } from './evidence'
+import { DecisionCheck } from './impact'
 import { ArrowRight, Download } from 'lucide-react'
 import { brief, decisionHeads, now, type Decision, type Note, type Project } from './model'
 import type { Editor } from './workspace'
@@ -85,6 +87,14 @@ function RecordView({ p, entry, open }: Open & { p: Project; entry: Decision }) 
       {entry.wording && <p>Revised to “{entry.wording}”</p>}
       <p>{entry.reason}</p>
       <p>Reopen when — {entry.reopen}</p>
+      {p.confirmations
+        ?.filter((review) => review.decision === entry.id)
+        .map((review) => (
+          <details key={review.date}>
+            <summary>Kept after review · {new Date(review.date).toLocaleString()}</summary>
+            <p>Private reason · {review.reason}</p>
+          </details>
+        ))}
       {p.notes
         .filter((n) => entry.sources.includes(n.id))
         .map((note) => (
@@ -209,6 +219,7 @@ export function Decisions({ p, save, open }: Editor & Open) {
     downloadText('axion-supervisor-brief.txt', report)
   }
   const heads = decisionHeads(p)
+  const reviews = pendingReviews(p)
   return (
     <>
       <div className={s.row}>
@@ -217,12 +228,18 @@ export function Decisions({ p, save, open }: Editor & Open) {
           {preview ? 'Close preview' : 'Preview brief'}
         </button>
       </div>
+      {!!reviews.length && (
+        <p role="status">
+          Decisions awaiting review stay out of the brief along with their linked work.
+        </p>
+      )}
       {preview && (
         <section className={s.guidance}>
           <h2>Supervisor brief</h2>
           <p>
-            Includes current decisions, linked sources and comparisons you marked for sharing. Check the
-            wording before sharing.
+            Includes current decisions, linked sources and comparisons you marked for sharing. A shared
+            synthesis appears only while every included comparison is current and shared. Experiment
+            summaries require separate approval and current evidence.
           </p>
           <pre>{report}</pre>
           <button className={s.primary} onClick={download}>
@@ -239,7 +256,11 @@ export function Decisions({ p, save, open }: Editor & Open) {
               find another source.
             </p>
           )}
-          {heads.map((d) => {
+          {[
+            ...reviews.map((r) => r.decision),
+            ...heads.filter((d) => !reviews.some((r) => r.decision.id === d.id)),
+          ].map((d) => {
+            const review = reviews.find((r) => r.decision.id === d.id)
             const history: Decision[] = []
             let prev = d.previous
             while (prev) {
@@ -251,6 +272,9 @@ export function Decisions({ p, save, open }: Editor & Open) {
             return (
               <div key={d.id}>
                 <RecordView p={p} entry={d} open={open} />
+                {review && (
+                  <DecisionCheck {...{ p, save, open, review }} key={review.corrections[0].id} />
+                )}
                 <button className={s.link} onClick={() => setPrevious(d)}>
                   Revisit decision
                 </button>

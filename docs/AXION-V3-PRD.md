@@ -105,7 +105,9 @@ Snapshot at `a8ee317`. See [progress](../progress.md) for the test history and [
 
 ## 5. Delivery sequence
 
-Deliver a usable project at each phase. Test with real students throughout. Start the companion in P3 with saved context and explicit guidance that works offline. Expand its capabilities as the underlying evidence becomes reliable.
+Build the full journey privately before inviting students or starting distribution. Exercise each phase with offline examples and regression tests. Run the student pilots when both a review and an experimental project can reach an editable paper, survive a correction and support a defence. Keep evidence quality, independent use and release checks open until measured.
+
+**First-use standard.** Let someone uncover a consequential assumption before setup. In a real project, show the passage, the exact change, every linked conclusion that needs review and what can stay. A correction should save the work of retracing the argument by hand. Measure that advantage against the author's usual process once pilots begin.
 
 | Phase | Deliverable | Exit evidence |
 |---|---|---|
@@ -120,7 +122,7 @@ Deliver a usable project at each phase. Test with real students throughout. Star
 | **P8 · Impact, defence and monitoring** | R6 and deeper R7/R8. Review new evidence, rehearse objections and revisit affected conclusions. | Pass both signature scenarios, including cyclic links and repeated updates. Every affected item appears once with an explanation. |
 | **P9 · Public launch** | Public URL, anonymous example, authenticated workspace, onboarding, monitored processing and recovery. | Pass the release scorecard on a release candidate. Record limits, unresolved risks, approval and rollback target. |
 
-### P2 validation before expanding the workspace
+### P2 validation after the private build and before public launch
 
 - **Existing work.** Follow the three-student [pilot guide](FIRST-USER-PILOT.md). Aim for two students who locate evidence and explain a decision, including one material change. Record whether help was needed. Preserve valid decisions to keep a claim.
 - **Starting from curiosity.** Use a paper walkthrough with three beginners who have no draft. Ask each person about their interest and deadline. Observe whether they can choose a feasible question, explain why it matters and name the next concrete task within five minutes. Record every hint and where they got stuck. A proposed first target is two of three without prompting.
@@ -157,4 +159,4 @@ These are proposed product targets. Record denominators, abandoned sessions, ass
 - Before hosting P3, choose identity, retention and deletion policies and configure actual spend ceilings. Local walkthroughs can use fixtures and manual decisions.
 - Before P9, review the scorecard, limitations, capacity, monitoring, deployment and rollback plan.
 
-**Current sequence.** The owner prioritised the P3 design and local workspace ahead of the remaining P2 checks. Use the local alpha to validate both starting points. Keep the evidence and hosted release gates in force. Record results and changes of direction in [progress.md](../progress.md).
+**Current sequence.** Finish evidence review and correction tracking, connect methods and results in P6, build manuscript preparation in P7 and extend correction tracking through the entire project in P8. Rehearse both journeys privately before the first external trial. Complete the student and release checks before public distribution. Record results and changes of direction in [progress.md](../progress.md).

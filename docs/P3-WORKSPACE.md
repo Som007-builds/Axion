@@ -44,6 +44,51 @@ In **Papers**, pin a passage or page from each of two different PDFs. Choose **C
 
 Save your interpretation and reason. **Map** and **List** show the same comparisons. Edit either view to correct the record and expand the revisions to see earlier readings. Sharing is opt-in. Preview the supervisor brief before downloading it. Draft comparisons, private notes and comparisons linked to superseded questions or decisions stay out.
 
+### P5 · Synthesize a theme
+
+Save at least two comparisons that cover three distinct PDFs and point to the same question, decision or draft. In **Canvas → Synthesis → New synthesis**, choose the focus and name a theme. Include relevant comparisons, including disagreements. Axion counts each PDF once, checks for differing entries on reused pins and flags missing or changing conditions. Two different files may still report the same study.
+
+For **Investigate competing explanations**, write two possibilities and rate how each comparison bears on each one. Incomplete, incompatible, unresolved or incorrectly extracted evidence stays unclear. Changing either explanation resets the ratings. Describe what the papers suggest, what remains uncertain and what observation could distinguish the explanations. Axion highlights mixed ratings and gaps. You draw the conclusion.
+
+Sharing requires a separate opt-in for the synthesis and every included comparison. Changing an included comparison or superseding its question or decision removes the synthesis from the brief. Choose **Revise synthesis**, remove outdated links, select the latest evidence and reassess before sharing again. The private project export retains earlier versions.
+
+### Trace a correction
+
+On the start screen choose **Check the claim** or **Try my excerpts**. This local exercise checks explicit sample counts. It cannot tell whether a sample means a participant, a generated answer or something else. Multiple distinct counts or missing counts need manual inspection. The exercise does not save the passages.
+
+In **Canvas**, open **Edit comparison**. Check the proposed change against the source. The preview lists linked decisions, syntheses and other comparisons using the same pin with matching field entries. Applying the correction to those other comparisons is optional. They reopen as private and unresolved.
+
+In **Decisions**, review the original wording and changes. Keep the decision with a private reason or revise it. Pending decisions and material linked to them stay out of the brief. In **Synthesis**, choose **Revise synthesis → Refresh evidence**. Review replacement comparisons and reassess their ratings before sharing. Unchanged comparisons retain their ratings.
+
+### P6 · Run a paired experiment
+
+Choose **Plan a test** on a Canvas comparison or synthesis. Alternatively, use **Experiments → Plan an experiment** and select a question or pin. Check the source passages. A synthesis can supply the two explanations and the observation that might distinguish them.
+
+1. Save your methods, data version, procedure, controls, metric and unit. Set the direction, minimum improvement and number of paired runs. **Lock protocol** saves a local snapshot. It is not an external preregistration.
+2. Select **Start run log**. Run both methods on matched inputs outside Axion. Record settings and deviations. Enter a pair manually or preview a CSV with this exact column order.
+
+   ```csv
+   run,baseline,test
+   seed-01,80,82
+   seed-02,80,80
+   seed-03,81,77
+   ```
+
+3. Inspect the calculation. Here, with accuracy in % and higher scores preferred, the gains are +2, 0 and −4 percentage points. The mean gain of about −0.67 misses a planned minimum of +2. Lower-is-better metrics reverse the subtraction. This is a descriptive comparison of equally weighted pairs.
+4. Explain the outcome and limitations. Opt in to share a summary in **Decisions**. Extra runs are exploratory, leave the planned result intact and require a new review before sharing. Corrected evidence can withhold a previously shared experiment. Use **Plan follow-up** to test a revised protocol while retaining the original.
+
+Use unique run IDs, decimal points and no unit symbols in numeric cells. Each import accepts up to 1,000 pairs and 256 KB. Check values before saving. Entries are append-only in this version. The private JSON retains inputs and their provenance. Keep original data and code separately.
+
+### P7 · Write and prepare a manuscript
+
+Open **Write**. The editor starts with your draft claim when available. Work one paragraph at a time, select its evidence and reopen the original pages before confirming the wording. An original framing paragraph can be marked as context. Editing a paragraph clears its confirmation. The working draft saves in this browser.
+
+- **Evidence** includes pinned passages, current comparisons, syntheses and completed paired experiments. Insert a synthesis or the planned result explicitly, then edit the text. Linking a result adds its planned summary to the manuscript. A later source correction raises a review warning. Exploratory rows and private run notes stay outside the manuscript.
+- **Sources** lists only papers used by written paragraphs. Enter the title, authors, year and optional bare DOI. Use “and” between BibTeX authors. Check the PDF before confirming details. The DOI check verifies format only.
+- **Review** flags missing or outdated links, percentages and quotations absent from the selected evidence, omitted missed thresholds and unaddressed direct conflicts. These checks cannot establish semantic support or research completeness. Review scope, units, attribution, conflicting evidence and venue requirements yourself.
+- **Export** the editable Markdown and matching `axion-references.bib` together. Citations use Pandoc-style keys and PDF page numbers. The bibliography uses generic BibTeX entries. Complete venue-specific formatting separately. Unresolved checks mark the output as a draft. The submission checklist is a separate text download. Nothing is submitted.
+- **History** lets you add a private revision note before **Save version**, inspect an earlier snapshot, restore it to the working draft or download private revision history. Version snapshots preserve the Markdown and bibliography at the time of saving. Restored drafts are rechecked against the current project.
+
 ### Repeatable checks
 
 With the app running, use a second PowerShell window in `axion` to run `pnpm.cmd test:workspace http://127.0.0.1:3187`. This requires Edge. The test uses disposable browser contexts and browser-generated PDFs. It bypasses native dialogs and checks browser saves, source pins, revisions, downloads, storage isolation and deletion. Browser profile isolation does not establish the hosted account guarantees below.
@@ -58,10 +103,12 @@ Extend the existing Axion web app at `/workspace`. Leave the graph prototype at 
 | Overview | Resume the last decision or follow one suggestion. | Change the plan, get a shorter task, inspect evidence or record a decision. |
 | Papers | Add multiple PDFs and search their text. | Inspect the original page. Pin an excerpt or flag a whole table for human review. |
 | Notes | Write an observation or reopen a source. | Link the note to a decision. Private notes stay out of the supervisor brief. |
-| Canvas | Compare two pinned findings and explain what they mean. | Reopen the PDFs, revise an interpretation or include it in the brief. |
+| Canvas | Compare two pinned findings or synthesize a theme across papers. | Reopen the PDFs, test competing explanations or share the review in the brief. |
+| Experiments | Lock a protocol, log paired runs and inspect the gain. | Explain limitations and decide whether to share the result. |
+| Write | Draft paragraphs, link evidence and confirm references. | Review unresolved claims and download the manuscript, bibliography and checklist. |
 | Decisions | Compare wording, rationale and evidence across revisions. | Revisit a decision with new evidence or export a brief. |
 
-On narrow screens stack reading and annotation in that order. Keep the project switcher and the same five destinations. Restore context from the saved project. Avoid a blocking tour.
+On narrow screens stack reading and annotation in that order. Keep the project switcher and the same seven destinations. Restore context from the saved project. Avoid a blocking tour.
 
 ## Data and trust
 

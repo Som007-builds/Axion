@@ -17,7 +17,7 @@ export type Milestone = {
   check: string
   minutes: number
   due: string
-  view: 'Papers' | 'Notes' | 'Decisions'
+  view: 'Papers' | 'Notes' | 'Decisions' | 'Experiments'
   done: boolean
 }
 
@@ -165,7 +165,7 @@ export function buildRoadmap(
       designOnly
         ? 'List required data, permissions, time and compute. Identify the first blocker.'
         : 'Record both results, units, run settings and any departures from the plan. Keep negative results.',
-      'Notes',
+      designOnly ? 'Notes' : 'Experiments',
       40,
     )
     add(

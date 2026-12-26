@@ -8,6 +8,7 @@ import {
   Check,
   Compass,
   FileText,
+  PenLine,
   FlaskConical,
   FolderOpen,
   History,
@@ -26,6 +27,7 @@ import { Companion } from './companion'
 import { ResearchCanvas } from './canvas'
 import { SampleCheck } from './impact'
 import { Experiments, type NewTest } from './experiments'
+import { ManuscriptEditor } from './manuscript-editor'
 import { Planner, Milestones } from './planner'
 import { changeProgress } from './planning'
 import { exportRecord } from './download'
@@ -42,6 +44,7 @@ const tabs = {
   Canvas: Waypoints,
   Experiments: FlaskConical,
   Decisions: History,
+  Write: PenLine,
 }
 const lastProject = 'axion-project-v1'
 
@@ -50,6 +53,7 @@ export default function Workspace() {
   const [active, setActive] = useState('')
   const [ready, setReady] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [dirty, setDirty] = useState(false)
   const [error, setError] = useState('')
   const [view, setView] = useState<View>('Overview')
   const [target, setTarget] = useState<Location>({})
@@ -76,6 +80,7 @@ export default function Workspace() {
     document.getElementById('workspace')?.scrollTo(0, 0)
   }
   function switchTo(id: string) {
+    setDirty(false)
     setTest(undefined)
     setActive(id)
     try {
@@ -120,7 +125,10 @@ export default function Workspace() {
             <select
               aria-label="Switch project"
               value={active}
-              onChange={(e) => switchTo(e.target.value)}
+              onChange={(e) => {
+                if (!dirty || window.confirm('Discard unsaved manuscript edits and switch projects?'))
+                  switchTo(e.target.value)
+              }}
               disabled={busy}
             >
               <option value="">New project</option>
@@ -135,7 +143,14 @@ export default function Workspace() {
         <span className={s.spacer} />
         <ThemeToggle />
         {project && (
-          <button className={s.link} onClick={() => switchTo('')} disabled={busy}>
+          <button
+            className={s.link}
+            onClick={() => {
+              if (!dirty || window.confirm('Discard unsaved manuscript edits and start a project?'))
+                switchTo('')
+            }}
+            disabled={busy}
+          >
             <Plus size={18} /> New project
           </button>
         )}
@@ -202,6 +217,18 @@ export default function Workspace() {
             <div hidden={view !== 'Decisions'}>
               <Decisions {...editor} open={(loc) => go('Papers', loc)} />
             </div>
+            <div hidden={view !== 'Write'}>
+              <ManuscriptEditor
+                {...editor}
+                dirty={dirty}
+                setDirty={setDirty}
+                busy={busy}
+                active={view === 'Write'}
+                open={(loc) => go('Papers', loc)}
+                experiments={() => go('Experiments')}
+                decisions={() => go('Decisions')}
+              />
+            </div>
             <footer className={s.footer}>
               <span role="status">
                 {busy
@@ -213,7 +240,11 @@ export default function Workspace() {
                 <p>
                   Includes your draft, notes, pins and decision history. Keep original PDFs separately.
                 </p>
-                <button className={s.link} disabled={busy} onClick={() => exportRecord(editor.p)}>
+                <button
+                  className={s.link}
+                  disabled={busy || dirty}
+                  onClick={() => exportRecord(editor.p)}
+                >
                   Download private JSON
                 </button>
               </details>

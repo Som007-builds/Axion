@@ -79,6 +79,16 @@ Choose **Plan a test** on a Canvas comparison or synthesis. Alternatively, use *
 
 Use unique run IDs, decimal points and no unit symbols in numeric cells. Each import accepts up to 1,000 pairs and 256 KB. Check values before saving. Entries are append-only in this version. The private JSON retains inputs and their provenance. Keep original data and code separately.
 
+### P7 · Write and prepare a manuscript
+
+Open **Write**. The editor starts with your draft claim when available. Work one paragraph at a time, select its evidence and reopen the original pages before confirming the wording. An original framing paragraph can be marked as context. Editing a paragraph clears its confirmation. The working draft saves in this browser.
+
+- **Evidence** includes pinned passages, current comparisons, syntheses and completed paired experiments. Insert a synthesis or the planned result explicitly, then edit the text. Linking a result adds its planned summary to the manuscript. A later source correction raises a review warning. Exploratory rows and private run notes stay outside the manuscript.
+- **Sources** lists only papers used by written paragraphs. Enter the title, authors, year and optional bare DOI. Use “and” between BibTeX authors. Check the PDF before confirming details. The DOI check verifies format only.
+- **Review** flags missing or outdated links, percentages and quotations absent from the selected evidence, omitted missed thresholds and unaddressed direct conflicts. These checks cannot establish semantic support or research completeness. Review scope, units, attribution, conflicting evidence and venue requirements yourself.
+- **Export** the editable Markdown and matching `axion-references.bib` together. Citations use Pandoc-style keys and PDF page numbers. The bibliography uses generic BibTeX entries. Complete venue-specific formatting separately. Unresolved checks mark the output as a draft. The submission checklist is a separate text download. Nothing is submitted.
+- **History** lets you add a private revision note before **Save version**, inspect an earlier snapshot, restore it to the working draft or download private revision history. Version snapshots preserve the Markdown and bibliography at the time of saving. Restored drafts are rechecked against the current project.
+
 ### Repeatable checks
 
 With the app running, use a second PowerShell window in `axion` to run `pnpm.cmd test:workspace http://127.0.0.1:3187`. This requires Edge. The test uses disposable browser contexts and browser-generated PDFs. It bypasses native dialogs and checks browser saves, source pins, revisions, downloads, storage isolation and deletion. Browser profile isolation does not establish the hosted account guarantees below.
@@ -95,9 +105,10 @@ Extend the existing Axion web app at `/workspace`. Leave the graph prototype at 
 | Notes | Write an observation or reopen a source. | Link the note to a decision. Private notes stay out of the supervisor brief. |
 | Canvas | Compare two pinned findings or synthesize a theme across papers. | Reopen the PDFs, test competing explanations or share the review in the brief. |
 | Experiments | Lock a protocol, log paired runs and inspect the gain. | Explain limitations and decide whether to share the result. |
+| Write | Draft paragraphs, link evidence and confirm references. | Review unresolved claims and download the manuscript, bibliography and checklist. |
 | Decisions | Compare wording, rationale and evidence across revisions. | Revisit a decision with new evidence or export a brief. |
 
-On narrow screens stack reading and annotation in that order. Keep the project switcher and the same six destinations. Restore context from the saved project. Avoid a blocking tour.
+On narrow screens stack reading and annotation in that order. Keep the project switcher and the same seven destinations. Restore context from the saved project. Avoid a blocking tour.
 
 ## Data and trust
 

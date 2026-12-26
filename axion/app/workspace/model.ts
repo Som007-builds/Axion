@@ -14,8 +14,9 @@ import {
   experimentSources,
 } from './evidence'
 import { experimentBrief, remaining, type Experiment } from './experiment'
+import type { Version, Manuscript } from './manuscript'
 
-export type View = 'Overview' | 'Papers' | 'Notes' | 'Canvas' | 'Experiments' | 'Decisions'
+export type View = 'Overview' | 'Papers' | 'Notes' | 'Canvas' | 'Experiments' | 'Decisions' | 'Write'
 export type Plan = {
   question: string
   constraint: string
@@ -71,6 +72,8 @@ export type Project = {
   syntheses?: Synthesis[]
   confirmations?: Confirmation[]
   experiments?: Experiment[]
+  manuscripts?: Version[]
+  writing?: Manuscript
 }
 
 export const now = () => new Date().toISOString()
@@ -164,6 +167,14 @@ export function nextSteps(p: Project, short: boolean): Step[] {
         view: 'Experiments',
         action: 'Open experiments',
       })
+  }
+  if (p.manuscripts?.length || latestTest?.findings.length || (p.syntheses?.length && !latestTest)) {
+    steps.push({
+      title: p.manuscripts?.length ? 'Continue your manuscript' : 'Write a finding you can defend',
+      why: 'Connect each claim to a passage or a result. Include limitations and results that missed their target.',
+      view: 'Write',
+      action: 'Open manuscript',
+    })
   }
   const task = currentTask(plan)
   if (task) {

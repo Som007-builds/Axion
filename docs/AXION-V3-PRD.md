@@ -82,12 +82,15 @@ Planning snapshot of `v2-step5-extraction-cascade` at `9e28d85`. V3 lives in thi
 
 ## 5. Delivery sequence
 
-Each phase ends in a demonstrable outcome. The public example can proceed alongside foundation work. It must stay independent of live compute. Each subsequent phase builds on the prior private workspace.
+**The next product test is a claim review before a supervisor meeting.** A student brings a draft sentence and its cited PDF. Axion helps them locate the evidence, inspect the source in context and decide what they can defend. On a second visit, they bring a result or another paper and revisit the same decision. See the [first-user pilot](FIRST-USER-PILOT.md).
+
+Run this assisted, local pilot during P2. It tests the value of the workspace while the automation remains under evaluation. The [first transfer test](../progress.md#p2--first-evaluation-on-previously-unseen-papers) located eight of twelve target passages in the first five results, recovered zero complete structured findings and missed all five controlled numerical changes. Keep automatic verdicts out of the pilot. Retain the release gates below for the production system.
 
 | Phase | Deliverable | Exit gate |
 |---|---|---|
 | **P0 · Integration** | Review `2a1160a`, reconcile Step 3 and Phase 1b, repair identity and provenance handling, normalise section matching, add logged fallback and coverage counters, fix direct audit invocation. | Account for the combined suite. In an isolated graph, valid repeats create one claim, rejected claims write nothing and backfills behave explicitly. Test concurrent inserts and zero-match sections. |
 | **P1 · Public example** | Publish a read-only investigation with 3–5 manually checked papers, one real methodological issue, one proposed experiment and a simulated update clearly labelled as such. | A new visitor can trace an objection to both sources, see its consequence and export a brief within five minutes. No login, live inference or access to the frozen graph. |
+| **P2 · First-user pilot** | Use one real draft claim and a public PDF per project. Search locally, inspect the page together and record the student's decision. Test the workflow with three students before expanding to ten. | Record time, assistance, sources and a reason for every decision. Apply the pilot criteria before building the self-service flow. |
 | **P2 · Trusted ingestion** | Complete separately approved Phase 1c on 52 isolated papers using priced models. Audit drops, precision, coverage, first-run and repeat cost. Develop the extraction cascade on reviewed labels. | Reconcile all papers including zero-claim cases. Report matched-baseline cost and quality. Require ≥98% sentence recall for any pre-filter. Qualify the ≥80% cost goal before broad corpus growth. |
 | **P3 · Private alpha** | Ship R1–R2 and scoped R7. Sign in, create a project, import selected papers, inspect evidence, save a decision and resume. | Two users can independently use one public paper with zero duplicate extraction rows. Neither can read the other's notes, queries, jobs, exports or cache entries. Deletion and budget stops work. |
 | **P4 · Proposal review beta** | Ship R3–R4. Connect prior-work overlap and qualified disagreements to a revised proposal. Recruit ten students with active projects. | Users can correct findings, see evidence boundaries and export a supervisor brief. Run the decision-value pilot below before broadening recruitment. |
@@ -118,4 +121,4 @@ These are proposed acceptance targets. Only the baseline observations in section
 - **Before P3**, choose the identity provider, private-data retention policy and actual spend ceilings. Until configured, public processing stays disabled.
 - **Before P8**, approve the tested capacity, release scorecard, unresolved risks, deployment and rollback plan.
 
-**First delivery decision:** approve P0 investigation and P1 design independently. The first proves that the foundation preserves evidence. The second tests whether a researcher would change a real decision because of Axion.
+**Current priority.** Observe whether students change a claim or experiment after checking the evidence. Defer broader extraction, additional graph features and paid inference until a concrete failure in that workflow justifies the work.

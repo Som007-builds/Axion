@@ -128,3 +128,34 @@ Update this log at every milestone, including failed checks and changes of direc
 - The initial report failed an independent citation check because the PDF library's text modes produced different offsets. Quarantined that output, matched the reader's text flags and reran the full scan. All ten saved references now round-trip with the reader. The validator blocks saving on a mismatched page hash or quote.
 - Run `python -m scripts.p2_discover data/papers/2205.10625.pdf --query "GSM8K prompting"` or `python -m scripts.p2_validate_discovery`. The local report is `data/db/p2-discovery-v1/validation.json`. **485 passed, 12 deselected, 1 warning**. No live LLM calls or spend.
 - Limits include scanned pages without text, complex headers and comparisons without explicit method names or a nearby table reference. Next, check fresh papers independently and review false alarms before integrating the flags into the workspace.
+
+### P2 · First evaluation on previously unseen papers
+
+**Hold deployment.** Pushed and verified `7aeee94`. Kept discovery and alert logic fixed. Used all [11 other local PDFs](eval/Data/p2_unseen_papers.csv), 353 pages, disjoint from the 52 development papers by arXiv ID family and SHA-256. Selected 12 source examples across six papers before running discovery. These are targeted diagnostics, not independently labelled corpus recall. Treat these papers as seen for future development.
+
+| Target | Passage in top five | Complete structured match |
+|---|---:|---:|
+| Sampling count and scope | 6/6 | 0/6 |
+| Table comparison with metric and methods | 2/6 | 0/6 |
+| Total | 8/12 | 0/12 |
+
+- The [offline check](scripts/p2_unseen.py) ran extraction without target hints. Separate keyword searches used one query per example. A retrieval hit required the expected source passage on the right page. The new cases include rollouts per prompt, candidates per problem, frames per video, grouped metrics and repeated column labels.
+- Only three papers produced structured candidates, all 46 from tables. All 46 candidate spans and 60 ranked passages matched their PDF text and page hashes. At least 19 candidates had misleading labels or groups. Seven used caption words such as “preserves” as headers (2605.22823v1 p. 34). Twelve placed CRISP under Teacher-Contrast (2612.15491v1 p. 17). The other candidates have not been independently approved.
+- **Zero alerts on the originals.** A source check found a possible overclaim outside the detector's numerical pattern. MotiMotion (2605.22818v1 p. 6, Table 1) claims the highest scores across three metrics, but Photo ↑ shows 0.520 for MotiMotion versus 0.550 for MagicMotion. This needs review. Natural discrepancy recall is unknown.
+- **0/5 deliberately changed numbers detected.** Verified five matching prose comparisons against Table 1 of 2605.22823v1, then changed one digit per disposable PDF copy, preserving layout and checking the text diff. These five tests share one complex table. The method missed same-page comparisons and the abstract reference. No original PDF changed.
+- Two runs returned identical reports. Reproduce with `python -m scripts.p2_unseen`. Local evidence is in `data/db/p2-unseen-v1/report.json`. **488 tests passed, 12 deselected, 1 warning**. Zero live LLM calls, $0 spend and no graph writes.
+- Next, prioritize reliable header and row-group detection, including abstention when the table structure is ambiguous. Then expand sampling units and comparison linking. Require a fresh evaluation before publishing automated findings.
+
+### P2 · Product decision · Test a real claim before expanding automation
+
+- Updated the [PRD](docs/AXION-V3-PRD.md) to run a small, assisted pilot alongside P2. Search can help a student reach the relevant page. The unseen-paper results do not justify automatic verdicts. Keep the production release gates and prioritize retrieval failures observed in real projects.
+- Prepared a [session guide](docs/FIRST-USER-PILOT.md) and [student note](docs/CLAIM-REVIEW.md). The immediate test is whether three students can use their own public papers to defend, revise or defer a claim before a supervisor meeting. The proposed first checkpoint is two completed reviews and one material change. Record all help and misses.
+- Verified the local PowerShell example on MotiMotion. The first result was the Table 1 caption on PDF page 6. Checking the photorealism column required opening the source. This was an operator rehearsal. No participant sessions, outreach, deployment or live LLM calls occurred.
+
+### P2 · Local claim review pilot ready for use
+
+- [Review.cmd](Review.cmd) accepts a dropped PDF or opens a file picker on Windows. The [builder](scripts/p2_review.py) prepares one local HTML file per review in `data/db/claim-reviews/`. No server, external assets, graph access or inference is needed. The HTML contains a rendered copy of the paper. Keep it local.
+- Students can enter a claim, search, inspect highlighted passages in their original page layout, zoom, browse page text and pin passages or whole pages. They choose Keep, Revise, Remove or Unresolved and record a reason. The browser offers separate private JSON notes and a text brief. See [the session guide](docs/FIRST-USER-PILOT.md).
+- Tested the MotiMotion practice case and an unseeded 61-page paper in headless Edge. The practice case opened the caption on page 6. The fresh review started blank and found the selected comparison on page 7. Checked desktop, 390 px and 320 px layouts, pinning, validation, missing results, revision, restoring notes and wrong-PDF rejection.
+- Headless Edge canceled automatic downloads. Replaced the success message with a preview, explicit file save and a copy fallback. Verified the final file contents, round-trip and cancellation with a simulated save handle. The native Windows save dialog and launcher picker still need an interactive check. The offline suite passed with **491 passed, 12 deselected, 1 warning**. Zero live LLM calls and $0 spend.
+- This is a local pilot, separate from the hosted workspace. The student still interprets tables. No participant outcomes have been recorded. Next, observe the first three sessions and record time, help and decisions using the pilot guide.

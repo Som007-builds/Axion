@@ -25,7 +25,8 @@ from pathlib import Path
 
 from config import MAX_CLAIMS_PER_PAPER
 from llm import call_llm
-from ingestion.pdf_parser import extract_sections, chunk_text, is_target_section
+from ingestion.pdf_parser import extract_sections, chunk_text
+from ingestion.extraction_plan import SECTION_CHAR_LIMIT, reader_sections
 from utils.source_text import index_sections
 from graph.neo4j_queries import (
     insert_paper,
@@ -41,7 +42,6 @@ from utils.claim_verification import SpanLedger
 from utils.logger import get_logger, trace_agent
 
 logger = get_logger(__name__)
-SECTION_CHAR_LIMIT = 3000
 
 
 class PaperResult(int):
@@ -127,6 +127,10 @@ Extract up to {max_claims} falsifiable claims. Return ONLY valid JSON, no other 
 Both claim_text and evidence_span are required. Copy every number in the claim
 from that span. Use each span only once. Omit unsupported claims and uncertain
 optional fields. Return an empty claims list if there is no usable evidence.
+Use compact JSON without markdown. For tables, return at most three results,
+using only claim_text and evidence_span. Check the row label and column header
+before attributing a score. Skip ambiguous cells. For methods, include the
+sampling count when stated. Finish the JSON before adding another result.
 """
 
 
@@ -241,17 +245,12 @@ def _process_paper_guarded(paper_meta: dict, pdf_path: Path) -> int:
                 logger.warning(f"  [reader] Chunk storage failed for {chunk_id}: {e}")
 
     # 4. Extract claims from key sections
-    readable = [name for name, body in sections.items() if body.strip()]
-    matched = [name for name in readable if is_target_section(name)]
-    # Preamble remains eligible, but must not hide a paper with no named targets.
+    target_sections, matched = reader_sections(sections)
     if not matched:
         logger.warning(
             f"[reader] {arxiv_id}: no target sections matched. "
-            f"Falling back to all {len(readable)} readable sections."
+            f"Falling back to all {len(target_sections)} readable sections."
         )
-        target_sections = readable
-    else:
-        target_sections = matched + [name for name in readable if name.casefold() == "preamble"]
     # Index the exact parsed text once, including non-target sections for offsets.
     sentences = {name: [] for name in sections}
     for sentence in index_sections(arxiv_id, sections):
@@ -344,4 +343,4 @@ def _process_paper_guarded(paper_meta: dict, pdf_path: Path) -> int:
             f"(no source-verified evidence_span)."
         )
     logger.info(f"  Extracted {claims_extracted} claims total ({claims_dropped} dropped)")
-    return PaperResult(claims_extracted, len(matched), len(sections))
+    return PaperResult(claims_extracted, matched, len(sections))

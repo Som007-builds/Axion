@@ -78,6 +78,7 @@ def _capture_usage(
     prompt_tokens: int | None = None,
     completion_tokens: int | None = None,
     cached_tokens: int | None = None,
+    finish_reason: str | None = None,
 ) -> None:
     """Record the usage numbers of the attempt that just completed."""
     _usage_local.value = {
@@ -87,6 +88,8 @@ def _capture_usage(
         "completion_tokens": completion_tokens,
         "cached_tokens": cached_tokens,
     }
+    if finish_reason:
+        _usage_local.value["finish_reason"] = finish_reason
 
 
 # Model id per provider, used when a provider caller does not park its own
@@ -336,6 +339,7 @@ def _call_groq(prompt: str, max_tokens: int) -> str:
         prompt_tokens=getattr(usage, "prompt_tokens", None),
         completion_tokens=getattr(usage, "completion_tokens", None),
         cached_tokens=getattr(details, "cached_tokens", None),
+        finish_reason=getattr(response.choices[0], "finish_reason", None),
     )
     return (response.choices[0].message.content or "").strip()
 
@@ -571,6 +575,12 @@ def call_llm(
                     # answer — surface it so the fallback chain can proceed.
                     raise ValueError(f"[{provider}] returned an empty response")
                 usage_snapshot = _peek_usage()
+                partial = (resolved_stage == "extraction" and
+                           (usage_snapshot or {}).get("finish_reason") == "length")
+                if partial:
+                    from utils.llm_parser import complete_claims_prefix
+                    logger.warning(f"{tag} Extraction truncated, retaining complete entries only")
+                    result = complete_claims_prefix(result)
                 elapsed_ms = (time.perf_counter() - t0) * 1000
 
                 logger.debug(
@@ -609,7 +619,7 @@ def call_llm(
                 )
 
                 # ── Cache store (only answers that passed the trigger) ───────
-                if escalation_lane is None:
+                if escalation_lane is None and not partial:
                     if LLM_CACHE_ENABLED and not use_sqlite_cache:
                         set_cached(provider, prompt, result)
                     elif use_sqlite_cache:

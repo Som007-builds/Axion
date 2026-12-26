@@ -18,6 +18,8 @@ inside llm_calls — so the cache and the billable ledger stay separable.
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
 import config
@@ -50,6 +52,21 @@ def cache_env(tmp_path, monkeypatch):
 
 
 class TestContentCache:
+    def test_length_limited_reader_retains_complete_entries_without_caching(self, cache_env, monkeypatch):
+        entry = {"claim_text": "There were 64 radio events.", "evidence_span": "64 radio events"}
+        raw = '{"claims": [' + json.dumps(entry) + ', {"claim_text": "cut'
+
+        def truncated(prompt, max_tokens):
+            cache_env.append(prompt)
+            llm._capture_usage("groq", "openai/gpt-oss-20b", 100, 1500, finish_reason="length")
+            return raw
+
+        monkeypatch.setitem(llm._PROVIDERS, "groq", truncated)
+        for _ in range(2):
+            assert json.loads(llm.call_llm("test", context="reader.Method")) == {"claims": [entry]}
+        assert cache_env == ["test", "test"]
+        assert llm.call_llm("other", context="planner") == raw
+
     def test_same_input_twice_makes_one_provider_call(self, cache_env):
         calls = cache_env
         with ledger.run_scope("cache-run"):

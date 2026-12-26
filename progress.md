@@ -24,10 +24,63 @@ Update this log at every milestone, including failed checks and changes of direc
 
 - Rewrote the README around the researcher's decision and the evidence behind it. Kept the prototype setup, API, evaluation and security material in the [technical reference](docs/TECHNICAL-REFERENCE.md). Distinguished the self-hosted prototype from the planned workspace.
 
-## P1 · Guided research example · In progress
+## P1 · Guided research example · Accepted for progression
 
 - Published the [README update](https://github.com/Som007-builds/Axion/commit/e8f1af8255c5864dd356faf277746e3096a58576) after checking the relative links. Started `v3-p1-public-example` from the verified remote commit.
 - Selected Wei et al. (2201.11903v6, p. 4), Wang et al. (2203.11171v4, pp. 5 and 9) and Zhou et al. (2205.10625v3, p. 1). Checked the local PDFs. Wang's Table 2 reports 56.5% and 74.4% on GSM8K for PaLM-540B. The proposed equal-budget test and its simulated outcome are separate from the published results.
 - Built [One answer or forty?](axion/app/demo/page.tsx) at `/demo`. The example connects the reported accuracy gain to a budget objection, an experiment plan, a simulated decision change and a downloadable Markdown brief.
 - Verified all three quotations against the exact PDF versions and pages. TypeScript and scoped ESLint passed. In Edge at 1380, 390 and 320 px, checked source links, experiment disclosure, simulation, reset, brief contents and horizontal overflow. The page made zero API calls.
 - Packaged the demo for review on `v3-p1-public-example`. Next, watch a first-time visitor complete the five-minute task. The demo has not been deployed. Public deployment requires separate approval.
+
+## P2 · Trusted ingestion · Offline preparation
+
+- Started `v3-p2-trusted-ingestion` from `770775c` after the P1 go-ahead. No live extraction, spend or deployment has been authorised.
+- The PDF directory contains 63 files. A read-only graph check identified the 52 frozen papers, including two without claims. All 52 PDFs exist. All 50 papers with claims match the Phase 1b audit.
+- Found that the historical cost harness still uses six exact headings. P2 must use the reader's actual selection and excerpt limits. Preserve the historical cost baseline separately.
+- Pinned the 52 paper IDs, PDF digests and 2,451 legacy claims in [the manifest](eval/Data/p2_frozen_papers.csv). The preflight reconciled all 52 files with no failures.
+- The reader exposes 3,318 of 30,140 complete parsed sentences (11.01%). The offline full-text plan exposes 30,131 at 1,685 requests versus 244. These are visibility counts, not claim recall. No broader extraction path has been enabled.
+- Both historical misses have matching headings. Wang's sampling description falls beyond the excerpt cutoff and the parser puts Table 2 under Method. Two targeted windows recovered both known P1 passages through the gate with section-relative offsets.
+- Prepared 100 unlabelled review items across ten papers and a proposed 11-request pilot in the ignored local directory `data/db/p2-review-v1/`. The [P2 protocol](docs/P2-TRUSTED-INGESTION.md) records scope, review criteria and the proposed $0.01 ceiling. Human labels and pilot approval remain pending.
+- Step 1 extraction was 48.31% of total cost. The 80% all-in goal also requires reducing other stages, especially experiment recommendations (43.34%). No live savings have been measured.
+- Offline checks passed with **412 passed, 12 deselected, 1 warning**. No live LLM calls, frozen graph writes or deployment. Next decision is approval of the pilot scope and review protocol. Enforce limits and isolation before any live execution. The 52-paper live run remains separate.
+
+### P2 · Two-paper live pilot
+
+- Approved only the 11 planned requests on two papers, capped at $0.01. The [Groq model page](https://console.groq.com/docs/model/openai/gpt-oss-20b) now lists $0.17 input, $0.09 cached input and $0.36 output per million tokens. These supersede the pilot estimate. Keep historical ledger results intact.
+- Confirmed that the model is active. The official tokenizer counted 12,946 input tokens before chat formatting. Reserve the maximum charge before each request and stop on missing usage, quota or cap. No retries or fallbacks.
+
+**Result · Completed 11/11 requests under the cap. Hold the 52-paper run.**
+
+| Paper and path | Requests | Parsed candidates | Passed gate | List-price cost |
+|---|---:|---:|---:|---:|
+| 2203.11171 · reader | 5 | 15 | 0 | $0.00213069 |
+| 2203.11171 · targeted probes | 2 | 7 | 0 | $0.00144354 |
+| 2605.23818v1 · reader | 4 | 16 | 3 | $0.00188452 |
+| Total | 11 | 38 | 3 | $0.00545875 |
+
+- Groq returned 13,727 input and 8,681 completion tokens, zero cached. Usage reconciled to $0.00545875 at the checked rates, leaving $0.00454125 of the approved ceiling. Account billing was not independently measured. No retries, provider changes or quota errors.
+- Ten responses parsed, including three empty claim lists. The Wang sampling probe returned seven candidates but omitted the 40-output detail. The table probe hit 1,500 completion tokens and returned incomplete JSON. Neither targeted finding was recovered.
+- The gate accepted 3/38 candidates (7.89%). All three concern sample sizes in the second paper. An assistant check of §3.1 found the 485 X-ray curves, 368 standardized optical curves and 64 radio events in context. The 64-event count alone does not establish the precise size of the rest-frame subset. This is a source check, not an independent human precision score.
+- Of 22 span rejections, 16 quotes matched after normalisation but failed raw offset recovery, including six verbatim matches. A PDF ligature expands during normalisation and shifts subsequent positions. The other six spans did not match. Of 13 numeric rejections, seven failed solely on the digits in GRB 260310A and two solely on the model name PaLM-540B. Keep numeric evidence checks strict while distinguishing identifiers from measured values.
+- Isolated logs, responses and provenance remain in the ignored `data/db/p2-pilot-v1/` directory. The frozen graph, production ledger and vector store were untouched. Offline suite passed with **422 passed, 12 deselected, 1 warning**.
+- Next, repair offset recovery and add regression fixtures from the saved responses. Replay offline before considering another paid run. Preserve the original pilot results and assess the two probe failures separately. No further inference is authorised.
+
+### P2 · Offline replay of the two-paper pilot
+
+**28 of the original 38 candidates passed, up from 3.** Six additional complete table entries brought the total to **34/44 (77.27%)**. These counts measure whether the gate can trace the quote and check the numbers. Human review of the claims is still pending.
+
+| Check | Live pilot | Offline replay |
+|---|---:|---:|
+| Responses with complete JSON | 10/11 | 10/11 |
+| Passed on original candidates | 3/38 (7.89%) | 28/38 (73.68%) |
+| Raw offset failures | 16 | 0 |
+| Quotes absent from excerpt | 6 | 6 |
+| Numeric rejections | 13 | 4 |
+| Complete entries recovered from truncated table | 0 | 6 |
+| Wang sampling and table targets recovered | 0/2 | 0/2 |
+
+- Gate v2 maps Unicode expansions and folded percentages back to raw source ranges. Every passing quote round-tripped to the original PDF text within the planned excerpt. Known burst and model identifiers must appear in that excerpt. Measurements still require support in the quote.
+- A length cutoff now retains only complete JSON entries. The unfinished seventh table entry was discarded. The Groq reader skips caching partial extractions. The shorter table instructions and sampling guidance have only been tested offline.
+- Wang passed 14/15 reader candidates, 4/7 sampling candidates and 6/6 recovered table candidates. The second paper passed 10/16. None of the accepted probe quotes covered the 40-output sampling detail or the GSM8K result of 74.4 (+17.9). Check row and column attribution during review.
+- Repeated `python -m scripts.p2_replay` against the pinned logs, plan and PDFs. All 11 results matched the separate `data/db/p2-replay-v1/` output. Original pilot files unchanged. **438 tests passed, 12 deselected, 1 warning** with network access blocked. Zero live calls and $0 additional spend.
+- Keep the 52-paper run on hold. Review the accepted claims and test targeted extraction of both missed findings before expanding coverage.

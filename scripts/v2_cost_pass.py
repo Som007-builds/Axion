@@ -68,7 +68,7 @@ import config  # noqa: E402
 from config import CONTRADICTION_MAX_DISTANCE  # noqa: E402
 from utils import cost_ledger as ledger  # noqa: E402
 
-# Reader's production target sections, in production order (agents/reader.py).
+# Historical V2 section order. Do not apply it to P2 or reinterpret old resume rows.
 READER_SECTIONS = ("Abstract", "Introduction", "Results", "Experiments",
                    "Conclusion", "preamble")
 
@@ -328,7 +328,7 @@ class PassState:
 
 def stage_extraction(run_id: str, papers: list[str], state: PassState) -> None:
     from agents.reader import extract_claims_from_section
-    from ingestion.pdf_parser import extract_sections
+    from ingestion.pdf_parser import extract_sections_v1
 
     structured_fields = ("subject", "predicate", "object", "metric",
                          "direction", "evidence_span", "conditions")
@@ -347,7 +347,7 @@ def stage_extraction(run_id: str, papers: list[str], state: PassState) -> None:
             print(f"  !! no PDF for {arxiv_id} — not measurable, skipped")
             continue
 
-        sections = extract_sections(path)
+        sections = extract_sections_v1(path)
         present = [name for name in READER_SECTIONS if name in sections]
         done, attempted = _section_progress(run_id, arxiv_id)
         if attempted > len(present):

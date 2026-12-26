@@ -9,6 +9,8 @@ import {
   synthesisBrief,
   synthesisCheck,
   type Synthesis,
+  type Confirmation,
+  pendingReviews,
 } from './evidence'
 
 export type View = 'Overview' | 'Papers' | 'Notes' | 'Canvas' | 'Decisions'
@@ -65,6 +67,7 @@ export type Project = {
   screening?: Screening[]
   comparisons?: Comparison[]
   syntheses?: Synthesis[]
+  confirmations?: Confirmation[]
 }
 
 export const now = () => new Date().toISOString()
@@ -128,6 +131,17 @@ export function nextSteps(p: Project, short: boolean): Step[] {
     p.papers.some((s) => s.pages.some((t) => t.toLowerCase().includes(k.toLowerCase()))),
   )
   const steps: Step[] = []
+  const pending = pendingReviews(p)
+  if (pending.length)
+    steps.push({
+      title: 'Review a decision after a correction',
+      why:
+        'Evidence changed for “' +
+        (pending[0].decision.wording || pending[0].decision.claim) +
+        '”. Check it before sharing.',
+      view: 'Decisions',
+      action: 'Review changes',
+    })
   const task = currentTask(plan)
   if (task) {
     steps.push({
@@ -303,33 +317,36 @@ export function matches(papers: Paper[], search: string) {
 
 export function brief(p: Project) {
   const plan = p.plans[0]
+  const held = new Set(pendingReviews(p).map((r) => r.decision.id))
   return [
     '# ' + p.topic,
     plan.question,
     'Next task — ' + (p.taskDone ? 'Completed · ' : '') + plan.task,
     ...synthesisBrief(p),
     ...comparisonBrief(p),
-    ...decisionHeads(p).map((d) =>
-      [
-        '## ' + d.outcome + ' · ' + d.date.slice(0, 10),
-        'Original — ' + d.claim,
-        d.wording && 'Revision — ' + d.wording,
-        'Reason — ' + d.reason,
-        'Reopen when — ' + d.reopen,
-        ...d.sources.map((id) => {
-          const pin = p.notes.find((n) => n.id === id)?.pin
-          const paper = p.papers.find((s) => s.hash === pin?.hash)
-          return pin && paper
-            ? [
-                paper.name + ', PDF page ' + pin.page,
-                'SHA-256 ' + paper.hash,
-                pin.quote || '(Whole page. Inspect manually.)',
-              ].join('\n')
-            : ''
-        }),
-      ]
-        .filter(Boolean)
-        .join('\n\n'),
-    ),
+    ...decisionHeads(p)
+      .filter((d) => !held.has(d.id))
+      .map((d) =>
+        [
+          '## ' + d.outcome + ' · ' + d.date.slice(0, 10),
+          'Original — ' + d.claim,
+          d.wording && 'Revision — ' + d.wording,
+          'Reason — ' + d.reason,
+          'Reopen when — ' + d.reopen,
+          ...d.sources.map((id) => {
+            const pin = p.notes.find((n) => n.id === id)?.pin
+            const paper = p.papers.find((s) => s.hash === pin?.hash)
+            return pin && paper
+              ? [
+                  paper.name + ', PDF page ' + pin.page,
+                  'SHA-256 ' + paper.hash,
+                  pin.quote || '(Whole page. Inspect manually.)',
+                ].join('\n')
+              : ''
+          }),
+        ]
+          .filter(Boolean)
+          .join('\n\n'),
+      ),
   ].join('\n\n')
 }

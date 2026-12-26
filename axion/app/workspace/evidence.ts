@@ -24,7 +24,16 @@ export type Comparison = {
   reason: string
   note?: string
   share: boolean
+  // Freeze dependency IDs at save time. Later decisions must not inherit older warnings.
+  affectedDecisions?: string[]
+  propagatedFrom?: string
 }
+
+export type Confirmation = { decision: string; corrections: string[]; reason: string; date: string }
+export type ComparisonDraft = Omit<
+  Comparison,
+  'id' | 'date' | 'previous' | 'affectedDecisions' | 'propagatedFrom'
+>
 
 export type EvidencePin = Note & { pin: Pin }
 
@@ -90,6 +99,183 @@ function sameResult(a: string, b: string) {
   return Number(a.replace('%', '')) === Number(b.replace('%', ''))
 }
 
+// Suggest only explicit sample counts. Keep the literal wording for inspection.
+export function sampleCounts(text: string) {
+  const words: Record<string, number> = {
+    one: 1,
+    two: 2,
+    three: 3,
+    four: 4,
+    five: 5,
+    six: 6,
+    seven: 7,
+    eight: 8,
+    nine: 9,
+    ten: 10,
+    twenty: 20,
+    thirty: 30,
+    forty: 40,
+    fifty: 50,
+  }
+  const found = new Map<number, string>()
+  for (const m of text.matchAll(
+    /(?<![\w.,+−–-])(\d{1,7}|one|two|three|four|five|six|seven|eight|nine|ten|twenty|thirty|forty|fifty)\s+samples?\b/gi,
+  )) {
+    const raw = m[1].toLowerCase()
+    const n = words[raw] ?? Number(raw)
+    if (n > 0) found.set(n, m[0])
+  }
+  return Array.from(found, ([count, literal]) => ({
+    literal,
+    value: count + ' sample' + (count === 1 ? '' : 's'),
+  }))
+}
+
+export function observationChanges(before: Comparison, after: ComparisonDraft) {
+  return before.sources.flatMap<Change>((old) => {
+    const next = after.sources.find((side) => side.pin === old.pin)
+    if (!next) return [{ pin: old.pin, field: 'Source', from: 'Linked', to: 'Removed' }]
+    return fields.flatMap((field) => {
+      const from = normalise(old.values[field]),
+        to = normalise(next.values[field])
+      if (field === 'Result' ? sameResult(from, to) : from === to) return []
+      return [{ pin: old.pin, field, from: from || 'Unknown', to: to || 'Unknown' }]
+    })
+  })
+}
+
+export function compareSampleCounts(a: string, b: string) {
+  const left = sampleCounts(a),
+    right = sampleCounts(b)
+  if (left.length !== 1 || right.length !== 1) return
+  return { left: left[0], right: right[0], differs: left[0].value !== right[0].value }
+}
+type Change = { pin: string; field: Field | 'Source'; from: string; to: string }
+
+// Only offer exact reuses of the same observation, never a second result on the same page.
+export function correctionPlan(
+  p: Project,
+  before: Comparison,
+  after: ComparisonDraft,
+  propagate = false,
+) {
+  const changes = observationChanges(before, after)
+  const current = activeComparisons(p)
+  const links = targets(p).filter((t) => t.current)
+  const updates: { old: Comparison; next: ComparisonDraft }[] = []
+  for (const old of current) {
+    if (
+      old.id === before.id ||
+      !links.some((t) => t.key === old.target) ||
+      !resolveSources(p, old.sources)
+    )
+      continue
+    let matched = false
+    const sources = old.sources.map((obs) => {
+      const prior = before.sources.find((s) => s.pin === obs.pin)
+      const replacement = after.sources.find((s) => s.pin === obs.pin)
+      if (
+        !prior ||
+        !replacement ||
+        !changes.some((ch) => ch.pin === obs.pin) ||
+        !fields.every((f) => normalise(prior.values[f]) === normalise(obs.values[f]))
+      )
+        return obs
+      matched = true
+      return replacement
+    }) as Comparison['sources']
+    if (matched)
+      updates.push({
+        old,
+        next: {
+          sources,
+          target: old.target,
+          note: old.note,
+          interpretation: 'Unresolved',
+          reason: 'A shared observation changed. Check the source and reassess this comparison.',
+          share: false,
+        },
+      })
+  }
+  const selected = [{ old: before, next: after }, ...(propagate ? updates : [])]
+  const affected = new Set<string>()
+  for (const { old } of selected) {
+    let version: Comparison | undefined = old
+    while (version && !affected.has(version.id)) {
+      affected.add(version.id)
+      const id: string | undefined = version.previous
+      version = id ? p.comparisons?.find((c) => c.id === id) : undefined
+    }
+  }
+  const direct = selected.filter(
+    ({ old, next }) =>
+      observationChanges(old, next).length ||
+      old.interpretation !== next.interpretation ||
+      old.reason.trim() !== next.reason.trim() ||
+      old.target !== next.target,
+  )
+  const decisions = p.decisions.filter(
+    (d) =>
+      links.some((t) => t.key === 'decision/' + d.id) &&
+      (changes.some((ch) => d.sources.includes(ch.pin)) ||
+        direct.some(({ old, next }) => [old.target, next.target].includes('decision/' + d.id))),
+  )
+  const syntheses = activeSyntheses(p).filter((s) => s.evidence.some((e) => affected.has(e.id)))
+  return { changes, updates, selected, decisions, syntheses }
+}
+
+export function correctedComparisons(
+  p: Project,
+  before: Comparison,
+  after: ComparisonDraft,
+  propagate: boolean,
+  date: string,
+) {
+  const { selected, decisions } = correctionPlan(p, before, after, propagate)
+  const id = crypto.randomUUID()
+  return [
+    ...selected.map(({ old, next }, i) => ({
+      ...next,
+      date,
+      previous: old.id,
+      id: i ? crypto.randomUUID() : id,
+      affectedDecisions: i ? [] : decisions.map((d) => d.id),
+      propagatedFrom: i ? id : undefined,
+    })),
+    ...(p.comparisons ?? []),
+  ]
+}
+
+export function pendingReviews(p: Project) {
+  const superseded = new Set(p.decisions.map((d) => d.previous))
+  return p.decisions.flatMap((decision) => {
+    if (superseded.has(decision.id)) return []
+    const reviewed = new Set(
+      p.confirmations?.filter((c) => c.decision === decision.id).flatMap((c) => c.corrections),
+    )
+    const corrections = (p.comparisons ?? []).filter(
+      (c) => c.affectedDecisions?.includes(decision.id) && !reviewed.has(c.id),
+    )
+    return corrections.length ? [{ decision, corrections }] : []
+  })
+}
+
+// Follow a chain of corrections without transferring a judgment to a new revision.
+export function refreshEvidence(p: Project, draft: Synthesis) {
+  const pool = reviewable(p, draft.target)
+  const replacements = new Map(p.comparisons?.map((c) => [c.previous, c.id]))
+  return draft.evidence.flatMap((row) => {
+    const seen = new Set<string>()
+    let id = row.id
+    while (replacements.has(id) && !seen.has(id)) {
+      seen.add(id)
+      id = replacements.get(id)!
+    }
+    if (!pool.some((c) => c.id === id)) return []
+    return [id === row.id ? row : { id, a: 'Unclear' as const, b: 'Unclear' as const }]
+  })
+}
+
 // Compare the entered labels literally. A matching label cannot establish scientific agreement.
 export function inspect([a, b]: Comparison['sources']) {
   const missing: Field[] = []
@@ -145,11 +331,13 @@ export function resolveSources(p: Project, sources: Comparison['sources']) {
 
 export function comparisonBrief(p: Project) {
   const links = targets(p)
+  const held = new Set(pendingReviews(p).map((r) => 'decision/' + r.decision.id))
   return activeComparisons(p).flatMap((c) => {
     const target = links.find((t) => t.key === c.target)
     const pair = resolveSources(p, c.sources)
     if (
       !c.share ||
+      held.has(c.target) ||
       !target?.current ||
       target.kind === 'Draft' ||
       !pair ||
@@ -306,8 +494,9 @@ export function synthesisCheck(p: Project, draft: Synthesis) {
 }
 
 export function synthesisBrief(p: Project) {
+  const held = new Set(pendingReviews(p).map((r) => 'decision/' + r.decision.id))
   return activeSyntheses(p).flatMap((draft) => {
-    if (!draft.share) return []
+    if (!draft.share || held.has(draft.target)) return []
     const { ready, canShare, selected, count, checks } = synthesisCheck(p, draft)
     if (!ready || !canShare) return []
     const alt = draft.alternatives

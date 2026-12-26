@@ -11,6 +11,12 @@ import {
   activeSyntheses,
   synthesisBrief,
   synthesisCheck,
+  sampleCounts,
+  compareSampleCounts,
+  correctedComparisons,
+  correctionPlan,
+  refreshEvidence,
+  pendingReviews,
 } from '../app/workspace/evidence.ts'
 
 const base = {
@@ -29,7 +35,7 @@ const pair = (changes) => [
 const project = {
   plans: [{ date: 'v1', question: 'Does it work?' }],
   draft: 'private claim',
-  decisions: [{ id: 'decision', claim: 'Older decision' }],
+  decisions: [{ id: 'decision', claim: 'Older decision', sources: [] }],
   notes: ['a', 'b'].map((id) => ({
     id,
     pin: { hash: id, page: 1, quote: 'excerpt ' + id },
@@ -75,6 +81,98 @@ const three = {
     { id: 'c', body: 'private note', pin: { hash: 'c', page: 1, quote: 'third excerpt' } },
   ],
 }
+
+test('sample counts preserve the source wording and ambiguous passages stay unresolved', () => {
+  assert.deepEqual(sampleCounts('from forty samples'), [
+    { literal: 'forty samples', value: '40 samples' },
+  ])
+  assert.equal(compareSampleCounts('one sample', '1 sample').differs, false)
+  assert.equal(compareSampleCounts('one sample', 'forty samples').differs, true)
+  assert.equal(compareSampleCounts('one sample and ten samples', '20 samples'), undefined)
+  assert.equal(compareSampleCounts('0.5 samples', '20 samples'), undefined)
+  assert.deepEqual(sampleCounts('250% and 20 participants'), [])
+})
+
+const linked = {
+  ...three,
+  decisions: [
+    { id: 'via-pin', sources: ['b'], claim: 'Uses b' },
+    { id: 'via-target', sources: [], claim: 'Only a comparison' },
+    { id: 'independent', sources: ['a'], claim: 'Unaffected' },
+  ],
+  comparisons: [item, { ...other, target: 'decision/via-target' }],
+}
+const fix = { ...item, sources: pair({ Result: '47' }) }
+test('preview and atomic corrections distinguish pin reuse from unrelated observations', () => {
+  const plan = correctionPlan(linked, item, fix)
+  assert.equal(plan.updates.length, 1)
+  assert.deepEqual(
+    plan.decisions.map((d) => d.id),
+    ['via-pin'],
+  )
+  assert.equal(plan.syntheses.length, 1)
+  const single = correctedComparisons(linked, item, fix, false, 't')
+  assert.equal(single.length, 3)
+  assert.equal(single[2].sources[1].values.Result, '46')
+  const comparisons = correctedComparisons(linked, item, fix, true, 't')
+  const next = { ...linked, comparisons }
+  assert.equal(activeComparisons(next).length, 2)
+  assert.equal(comparisons[1].interpretation, 'Unresolved')
+  assert.equal(comparisons[1].share, false)
+  assert.equal(comparisons[1].sources[1].values.Result, '47')
+  assert.equal(other.sources[1].values.Result, '46')
+  assert.deepEqual(
+    pendingReviews(next).map((r) => r.decision.id),
+    ['via-pin', 'via-target'],
+  )
+  const diff = { ...other, sources: [other.sources[0], pair({ Metric: 'precision' })[1]] }
+  assert.equal(correctionPlan({ ...three, comparisons: [item, diff] }, item, fix).updates.length, 0)
+  assert.deepEqual(correctionPlan(linked, item, { ...item, share: false }).decisions, [])
+})
+
+test('review holds are version specific and never include unrelated or later decisions', () => {
+  const source = { ...item, target: 'decision/via-pin' }
+  const p = { ...linked, comparisons: [source] }
+  const comparisons = correctedComparisons(p, source, { ...fix, target: source.target }, false, 't')
+  const current = { ...p, comparisons }
+  assert.deepEqual(comparisonBrief(current), [])
+  const approved = {
+    ...current,
+    confirmations: [
+      { decision: 'via-pin', corrections: [comparisons[0].id], reason: 'private rationale' },
+    ],
+  }
+  assert.deepEqual(pendingReviews(approved), [])
+  assert.equal(comparisonBrief(approved).length, 1)
+  assert.doesNotMatch(comparisonBrief(approved)[0], /private rationale/)
+  const corrected = {
+    ...approved,
+    comparisons: correctedComparisons(approved, comparisons[0], source, false, 't2'),
+  }
+  assert.equal(pendingReviews(corrected)[0].corrections.length, 1)
+  const revised = {
+    ...corrected,
+    decisions: [{ id: 'later', previous: 'via-pin', sources: ['b'] }, ...corrected.decisions],
+  }
+  assert.deepEqual(pendingReviews(revised), [])
+})
+
+test('refresh follows multiple corrections, resets changed ratings and stops at cycles', () => {
+  const comparisons = correctedComparisons(three, item, fix, false, 't')
+  const twice = correctedComparisons({ ...three, comparisons }, comparisons[0], item, false, 't2')
+  assert.deepEqual(refreshEvidence({ ...three, comparisons: twice }, synthesis), [
+    { id: twice[0].id, a: 'Unclear', b: 'Unclear' },
+    synthesis.evidence[1],
+  ])
+  const cyclic = {
+    ...three,
+    comparisons: [
+      { ...item, previous: 'two' },
+      { ...other, previous: 'one' },
+    ],
+  }
+  assert.deepEqual(refreshEvidence(cyclic, synthesis), [])
+})
 
 test('synthesis counts distinct documents, retains disagreements and flags simultaneous changes', () => {
   const state = synthesisCheck(three, synthesis)

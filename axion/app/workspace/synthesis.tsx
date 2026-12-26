@@ -6,6 +6,8 @@ import {
   readings,
   resolveSources,
   reviewable,
+  refreshEvidence,
+  pendingReviews,
   synthesisCheck,
   targets,
   type Assessment,
@@ -158,17 +160,15 @@ function ReviewForm({
         {check.stale && (
           <section role="alert" className={s.guidance}>
             <p>
-              Some evidence changed. Remove outdated links, then choose the current comparisons and
-              reassess your wording.
+              Some evidence changed. Refresh to use the latest revisions for this focus. Replaced
+              comparisons need new ratings. Missing or moved comparisons will be removed.
             </p>
             <button
               type="button"
               className={s.link}
-              onClick={() =>
-                change({ evidence: draft.evidence.filter((e) => check.pool.some((v) => v.id === e.id)) })
-              }
+              onClick={() => change({ evidence: refreshEvidence(p, draft) })}
             >
-              Remove outdated links
+              Refresh evidence
             </button>
           </section>
         )}
@@ -374,7 +374,11 @@ export function SynthesisView(props: Props) {
             </details>
             <div className={s.row}>
               <small>
-                {review.share && check.canShare && check.ready ? 'In supervisor brief' : 'Private'}
+                {pendingReviews(p).some((r) => review.target === 'decision/' + r.decision.id)
+                  ? 'Awaiting decision review'
+                  : review.share && check.canShare && check.ready
+                    ? 'In supervisor brief'
+                    : 'Private'}
               </small>
               <button className={s.link} onClick={() => select(review)}>
                 Revise synthesis

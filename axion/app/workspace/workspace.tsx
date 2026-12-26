@@ -23,6 +23,7 @@ import { Papers, type Location } from './papers'
 import { Decisions, Notes } from './records'
 import { Companion } from './companion'
 import { ResearchCanvas } from './canvas'
+import { SampleCheck } from './impact'
 import { Planner, Milestones } from './planner'
 import { changeProgress } from './planning'
 import { exportRecord } from './download'
@@ -347,24 +348,7 @@ function Start({ create, busy }: { create: (p: Project) => Promise<boolean>; bus
         </form>
         <small>Saved on this browser profile only. Clearing site data removes your projects.</small>
       </section>
-      <aside className={s.sample}>
-        <svg viewBox="0 0 330 220" aria-hidden="true" fill="none" stroke="currentColor">
-          {Array.from({ length: 29 }, (_, i) => (
-            <path
-              key={i}
-              opacity={0.55 + i / 70}
-              d={`M 12 ${40 + i * 5} C 126 ${28 + i * 4}, 108 ${285 - i * 10}, 196 ${138 - i * 3} S 271 ${15 + i * 7}, 319 ${26 + i * 6}`}
-            />
-          ))}
-          <circle cx="196" cy="54" r="5" fill="currentColor" />
-          <circle cx="196" cy="138" r="5" fill="currentColor" />
-        </svg>
-        <h2>One answer or forty?</h2>
-        <p>Follow three papers from an accuracy claim to a question about cost.</p>
-        <a className={s.link} href="/demo" target="_blank" rel="noreferrer">
-          Open worked example <ArrowRight size={16} />
-        </a>
-      </aside>
+      <SampleCheck />
     </div>
   )
 }

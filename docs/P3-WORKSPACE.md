@@ -52,6 +52,14 @@ For **Investigate competing explanations**, write two possibilities and rate how
 
 Sharing requires a separate opt-in for the synthesis and every included comparison. Changing an included comparison or superseding its question or decision removes the synthesis from the brief. Choose **Revise synthesis**, remove outdated links, select the latest evidence and reassess before sharing again. The private project export retains earlier versions.
 
+### Trace a correction
+
+On the start screen choose **Check the claim** or **Try my excerpts**. This local exercise checks explicit sample counts. It cannot tell whether a sample means a participant, a generated answer or something else. Multiple distinct counts or missing counts need manual inspection. The exercise does not save the passages.
+
+In **Canvas**, open **Edit comparison**. Check the proposed change against the source. The preview lists linked decisions, syntheses and other comparisons using the same pin with matching field entries. Applying the correction to those other comparisons is optional. They reopen as private and unresolved.
+
+In **Decisions**, review the original wording and changes. Keep the decision with a private reason or revise it. Pending decisions and material linked to them stay out of the brief. In **Synthesis**, choose **Revise synthesis → Refresh evidence**. Review replacement comparisons and reassess their ratings before sharing. Unchanged comparisons retain their ratings.
+
 ### Repeatable checks
 
 With the app running, use a second PowerShell window in `axion` to run `pnpm.cmd test:workspace http://127.0.0.1:3187`. This requires Edge. The test uses disposable browser contexts and browser-generated PDFs. It bypasses native dialogs and checks browser saves, source pins, revisions, downloads, storage isolation and deletion. Browser profile isolation does not establish the hosted account guarantees below.

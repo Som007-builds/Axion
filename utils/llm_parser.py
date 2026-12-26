@@ -194,6 +194,30 @@ def validate_claim(claim: Any) -> dict | None:
     return normalized
 
 
+def complete_claims_prefix(raw: str) -> str:
+    """For a provider-reported length cutoff, retain only whole array entries.
+
+    Start at the expected root and stop at the first undecodable item. Never
+    search nested arrays or supply missing evidence, quotes or object fields.
+    """
+    match = re.match(r'^\s*(?:```(?:json)?\s*)?(?:\{\s*"claims"\s*:\s*)?\[\s*', raw)
+    items = []
+    if match:
+        cursor = match.end()
+        decoder = json.JSONDecoder()
+        while cursor < len(raw) and raw[cursor] == "{":
+            try:
+                item, cursor = decoder.raw_decode(raw, cursor)
+            except (ValueError, RecursionError):
+                break
+            items.append(item)
+            separator = re.compile(r"\s*,\s*").match(raw, cursor)
+            if not separator:
+                break
+            cursor = separator.end()
+    return json.dumps({"claims": items})
+
+
 def normalize_claim_output(raw: str | None, context: str = "claims") -> list[dict]:
     """
     Normalise LLM output that should contain a list of claims.

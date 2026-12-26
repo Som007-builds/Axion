@@ -19,6 +19,7 @@ APPROACH
 """
 
 import re
+import unicodedata
 from dataclasses import dataclass, field
 from typing import Iterable
 
@@ -29,15 +30,7 @@ from utils.source_text import (
     text_hash,
 )
 
-# Per-character form of normalize_text: exactly the translations the module
-# applies, so the offset map can walk the raw text character by character.
-_RAW_TO_FLAT = {
-    **{c: "-" for c in "\u2010\u2011\u2012\u2013\u2014\u2015\u2212"},
-    **{c: "'" for c in "\u2018\u2019\u201a\u201b\u201c\u201d\u201e"},
-    "\u00ad": "",
-}
-
-GATE_VERSION = "step5-p1b-gate-v1"
+GATE_VERSION = "p2-gate-v2"
 
 
 # ─── Reason codes ───────────────────────────────────────────────────────────
@@ -46,6 +39,7 @@ MISSING_SPAN = "MISSING_SPAN"
 SECTION_TEXT_UNAVAILABLE = "SECTION_TEXT_UNAVAILABLE"
 NON_SUBSTRING_SPAN = "NON_SUBSTRING_SPAN"
 NUMERIC_NOT_IN_SPAN = "NUMERIC_NOT_IN_SPAN"
+UNSUPPORTED_IDENTIFIER = "UNSUPPORTED_IDENTIFIER"
 SPAN_REUSE = "SPAN_REUSE"
 
 DROP_REASONS = (
@@ -53,6 +47,7 @@ DROP_REASONS = (
     SECTION_TEXT_UNAVAILABLE,
     NON_SUBSTRING_SPAN,
     NUMERIC_NOT_IN_SPAN,
+    UNSUPPORTED_IDENTIFIER,
     SPAN_REUSE,
 )
 
@@ -75,6 +70,17 @@ DROP_REASONS = (
 
 _NUM_RE = re.compile(r"(?<![\w.])\d{1,3}(?:,\d{3})+(?:\.\d+)?|(?<![\w.])\d+(?:\.\d+)?")
 _PERCENT_AFTER_RE = re.compile(r"\s*(%|percent\b|pct\b)", re.IGNORECASE)
+_FOLD_UNIT = re.compile(r"(?<=\d)\s+(?:%|percent\b|pct\b)")
+# Only known, explicitly named designators. Bare sizes (540B), years,
+# multipliers, shot counts and ranges must still occur in the quote.
+_IDENTIFIER = re.compile(
+    r"\b(?:grb\s*\d{6}[a-z]?|(?:palm|ul2|lamda)-\d+(?:\.\d+)?[bm]"
+    r"|gpt-\d+(?:\.\d+)?|code-davinci-\d{3})\b"
+)
+
+
+def _identifiers(text: str) -> set[str]:
+    return {m.group().replace(" ", "") for m in _IDENTIFIER.finditer(normalize_text(text))}
 
 
 def _percent_suffixed(text: str, end: int) -> bool:
@@ -84,7 +90,7 @@ def _percent_suffixed(text: str, end: int) -> bool:
 
 def numeric_tokens(value: str | None) -> list[str]:
     """Numeric tokens of ``value`` in document order (see the token rule)."""
-    text = normalize_text(value)
+    text = _IDENTIFIER.sub(" ", normalize_text(value))
     tokens: list[str] = []
     for match in _NUM_RE.finditer(text):
         token = match.group(0).replace(",", "")
@@ -95,15 +101,12 @@ def numeric_tokens(value: str | None) -> list[str]:
 def _normalized_span(span: str) -> str:
     """Normalised span, with numeric sequences also kept in a folded form so
     "15 %" still matches a claim saying "15%" (normalise_text keeps the space)."""
-    flat = normalize_text(span)
-    folded = re.sub(r"(\d)\s+(?:%|percent|pct\b)", r"\1%", flat)
-    return folded
+    return _FOLD_UNIT.sub("%", normalize_text(span))
 
 
 def missing_numeric_tokens(claim_text: str | None, span: str | None) -> list[str]:
     """Tokens stated by the claim but absent from its evidence span."""
-    haystack = _normalized_span(span or "")
-    present = set(re.findall(r"\d+(?:\.\d+)?%?", haystack))
+    present = set(numeric_tokens(span))
     return [t for t in numeric_tokens(claim_text) if t not in present]
 
 
@@ -151,46 +154,58 @@ class SpanLedger:
 
 # ─── The gate ──────────────────────────────────────────────────────────────
 
+def _raw_ranges(text: str) -> list[tuple[int, int]]:
+    """Trace normalisation back to half-open raw ranges, including expansions."""
+    ranges = []
+    space = False
+    i = 0
+    while i < len(text):
+        start = i
+        i += 1
+        while i < len(text) and unicodedata.combining(text[i]):
+            i += 1
+        # Translation of dashes and quotes preserves length. One ligature
+        # can emit several characters, each covering the same source glyph.
+        for ch in unicodedata.normalize("NFKC", text[start:i]).lower():
+            if ch.isspace():
+                if not space and ranges:
+                    ranges.append((start, i))
+                space = True
+            else:
+                space = False
+                if ch != "\u00ad":
+                    ranges.append((start, i))
+    if space and ranges:
+        ranges.pop()
+    flat = normalize_text(text)
+    if len(ranges) != len(flat):
+        return []
+    folded = []
+    cursor = 0
+    for unit in _FOLD_UNIT.finditer(flat):
+        folded.extend(ranges[cursor:unit.start()])
+        folded.append((ranges[unit.start()][0], ranges[unit.end() - 1][1]))
+        cursor = unit.end()
+    folded.extend(ranges[cursor:])
+    return folded
+
+
 def _locate_span(
     section_text: str,
     span_norm: str,
     section_sentences: Iterable[IndexedSentence],
 ) -> tuple[int, int, IndexedSentence | None]:
-    """Map the normalised span back to raw offsets, and to its sentence.
-
-    Walks the RAW section text once, emitting normalised atoms in the same
-    order ``normalize_text`` produces them, so the returned char_start/
-    char_end address the RAW section text exactly. The map is asserted to
-    reproduce ``normalize_text(section_text)`` character for character; on
-    any disagreement it fails closed rather than guessing.
-    """
-    raw_pos: list[int] = []
-    flat: list[str] = []
-    pending_space = False
-    for i, ch in enumerate(section_text):
-        pieces = _RAW_TO_FLAT.get(ch, ch)
-        for piece in pieces:
-            if piece.isspace():
-                pending_space = True
-                continue
-            if pending_space and flat:
-                flat.append(" ")
-                raw_pos.append(i)
-            pending_space = False
-            flat.append(piece)
-            raw_pos.append(i)
-    flat = "".join(flat)
-    # Both sides of an offset map are compared in ONE normal form: the folded
-    # form is applied BEFORE matching, so span and haystack stay aligned.
-    haystack = _normalized_span(flat)
-    if normalize_text(haystack) != normalize_text(_normalized_span(section_text)):
-        return -1, -1, None  # map drifted: fail closed rather than guess
-    target = _normalized_span(span_norm)
+    """Require an exact round trip, even at a boundary inside a ligature."""
+    raw_pos = _raw_ranges(section_text)
+    haystack = _normalized_span(section_text)
+    if len(raw_pos) != len(haystack):
+        return -1, -1, None
+    target = span_norm
     at = haystack.find(target)
     while at != -1:
-        start, end = raw_pos[at], raw_pos[at + len(target) - 1] + 1
+        start, end = raw_pos[at][0], raw_pos[at + len(target) - 1][1]
         middle = section_text[start:end]
-        if normalize_text(_normalized_span(middle)) == normalize_text(target):
+        if _normalized_span(middle) == target:
             record = _sentence_covering(section_sentences, start, end)
             return start, end, record
         at = haystack.find(target, at + 1)
@@ -232,8 +247,6 @@ def verify_claim(
     Pass -> ``provenance`` carries every field the insert path must store.
     Fail -> ``reason`` is one of DROP_REASONS and nothing is inserted.
     """
-    reason_order = (MISSING_SPAN, SECTION_TEXT_UNAVAILABLE, NON_SUBSTRING_SPAN,
-                    NUMERIC_NOT_IN_SPAN, SPAN_REUSE)
     result = _verify(paper_id, claim_text, section, evidence_span, section_text,
                      span_ledger, claim_ref, section_sentences)
     if not result.passed and logger is not None:
@@ -241,7 +254,7 @@ def verify_claim(
             f"[claim-gate] dropped ({result.reason}) paper={paper_id} "
             f"section={section} detail={result.detail}"
         )
-    assert result.reason is None or result.reason in reason_order
+    assert result.reason is None or result.reason in DROP_REASONS
     return result
 
 
@@ -267,6 +280,12 @@ def _verify(paper_id, claim_text, section, evidence_span, section_text,
     if absent:
         return _fail(NUMERIC_NOT_IN_SPAN, "numeric tokens absent from span: "
                      + ", ".join(absent))
+
+    identifiers = _identifiers(claim_text)
+    if identifiers:
+        quoted = _identifiers(span)
+        if not identifiers <= _identifiers(section_text) or (quoted and not quoted <= identifiers):
+            return _fail(UNSUPPORTED_IDENTIFIER, "identifier absent from excerpt or conflicting quote")
 
     ledger = span_ledger if span_ledger is not None else SpanLedger()
     owner = ledger.claim_for(paper_id, span_norm)

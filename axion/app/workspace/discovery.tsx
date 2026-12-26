@@ -181,6 +181,34 @@ export function Discovery({ p, save }: Editor) {
             Search sends these terms to Crossref. Leave out unpublished claims and personal details. Your
             files and notes stay here.
           </small>
+          {p.plans[0].roadmap && (
+            <details>
+              <summary>Build search terms from my plan</summary>
+              <p>Choose public terms to add. Review the search box before sending.</p>
+              <div className={s.actions}>
+                {Array.from(
+                  new Set(
+                    [
+                      p.plans[0].roadmap.scope.focus,
+                      p.plans[0].roadmap.scope.outcome,
+                      p.plans[0].roadmap.scope.population,
+                      p.plans[0].roadmap.scope.comparison,
+                    ].filter(Boolean),
+                  ),
+                ).map((term) => (
+                  <button
+                    key={term}
+                    className={s.link}
+                    type="button"
+                    disabled={query.includes(term) || (query + ' ' + term).trim().length > 250}
+                    onClick={() => setQuery((query + ' ' + term).trim())}
+                  >
+                    {term}
+                  </button>
+                ))}
+              </div>
+            </details>
+          )}
           <button className={s.primary} disabled={!query.trim() || loading}>
             <Search size={16} />
             {loading ? 'Searching…' : 'Search Crossref'}

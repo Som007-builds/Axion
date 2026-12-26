@@ -21,6 +21,8 @@ import { commit, projects, type Upload } from './storage'
 import { Papers, type Location } from './papers'
 import { Decisions, Notes } from './records'
 import { Companion } from './companion'
+import { Planner, Milestones } from './planner'
+import { changeProgress } from './planning'
 import { exportRecord } from './download'
 import s from './workspace.module.css'
 
@@ -146,9 +148,16 @@ export default function Workspace() {
                 </button>
               ))}
             </nav>
-            <Companion p={editor.p} view={view} />
+            <Companion p={editor.p} view={view} open={(loc) => go('Papers', loc)} />
             {view === 'Overview' && <Overview {...editor} edit={editing} go={go} />}
-            {view === 'Papers' && <Papers {...editor} target={target} notes={() => go('Notes')} />}
+            {view === 'Papers' && (
+              <Papers
+                key={JSON.stringify(target)}
+                {...editor}
+                target={target}
+                notes={() => go('Notes')}
+              />
+            )}
             <div hidden={view !== 'Notes'}>
               <Notes {...editor} open={(loc) => go('Papers', loc)} decide={() => go('Decisions')} />
             </div>
@@ -200,6 +209,7 @@ function Start({ create, busy }: { create: (p: Project) => Promise<boolean>; bus
   const [draft, setDraft] = useState('')
   const [constraint, setConstraint] = useState('')
   const [plan, setPlan] = useState<Plan>()
+  const [guided, setGuided] = useState(false)
   const choices = directions(topic, constraint)
   const title = topic.trim() || draft.trim().slice(0, 80)
   const initial = {
@@ -223,6 +233,8 @@ function Start({ create, busy }: { create: (p: Project) => Promise<boolean>; bus
       decisions: [],
     })
   }
+  if (plan && guided)
+    return <Planner plan={plan} topic={topic} save={start} busy={busy} cancel={() => setGuided(false)} />
   if (plan)
     return (
       <div className={s.welcome}>
@@ -245,7 +257,17 @@ function Start({ create, busy }: { create: (p: Project) => Promise<boolean>; bus
               Back to topic
             </button>
           </div>
-          <PlanForm plan={plan} key={plan.date} submit="Create project" busy={busy} onSave={start} />
+          <PlanForm
+            plan={plan}
+            key={plan.date}
+            submit="Create project"
+            busy={busy}
+            onSave={start}
+            guide={(draft) => {
+              setPlan(draft)
+              setGuided(true)
+            }}
+          />
         </div>
       </div>
     )
@@ -336,11 +358,13 @@ function PlanForm({
   onSave,
   submit,
   busy,
+  guide,
 }: {
   plan: Plan
   onSave: (plan: Plan) => void
   submit: string
   busy?: boolean
+  guide: (value: Plan) => void
 }) {
   const [value, setValue] = useState(plan)
   return (
@@ -348,9 +372,15 @@ function PlanForm({
       className={s.stack}
       onSubmit={(e) => {
         e.preventDefault()
-        onSave({ ...value, date: now() })
+        onSave({ ...value, roadmap: undefined, date: now() })
       }}
     >
+      <button type="button" className={s.link} onClick={() => guide(value)}>
+        Guide me through a plan <ArrowRight size={16} />
+      </button>
+      {value.roadmap && (
+        <small>Saving manually starts a single-task plan. Your guided checklist stays in history.</small>
+      )}
       {(['question', 'why', 'task', 'constraint'] as const).map((key, i) => (
         <label key={key}>
           {
@@ -384,28 +414,53 @@ function Overview({
   edit,
 }: Editor & { go: (view: View, location?: Location, edit?: boolean) => void; edit: boolean }) {
   const [short, setShort] = useState(false)
+  const [guided, setGuided] = useState<Plan>()
+  const [manual, setManual] = useState<Plan>()
   const [index, setIndex] = useState(0)
   const plan = p.plans[0]
   const options = nextSteps(p, short)
   const step = options[index % options.length]
   const last = p.decisions[0]
+  async function revise(next: Plan) {
+    if (await save({ plans: [next, ...p.plans], taskDone: false })) {
+      setGuided(undefined)
+      setManual(undefined)
+      setIndex(0)
+      setShort(false)
+      go('Overview')
+    }
+  }
+  if (guided)
+    return (
+      <Planner
+        p={p}
+        topic={p.topic}
+        plan={guided}
+        cancel={() => {
+          setManual(guided)
+          setGuided(undefined)
+          go('Overview', {}, true)
+        }}
+        save={revise}
+      />
+    )
   if (edit)
     return (
       <div className={s.columns}>
         <section>
           <h1>Revise your plan</h1>
           <p>The current plan stays in your project history.</p>
-          <button className={s.link} onClick={() => go('Overview')}>
+          <button
+            className={s.link}
+            onClick={() => {
+              setManual(undefined)
+              go('Overview')
+            }}
+          >
             Cancel
           </button>
         </section>
-        <PlanForm
-          plan={plan}
-          submit="Save revision"
-          onSave={async (next) => {
-            if (await save({ plans: [next, ...p.plans], taskDone: false })) go('Overview')
-          }}
-        />
+        <PlanForm plan={manual ?? plan} guide={setGuided} submit="Save revision" onSave={revise} />
       </div>
     )
   return (
@@ -451,6 +506,15 @@ function Overview({
               Edit plan
             </button>
           </div>
+          <button
+            className={s.link}
+            onClick={() => {
+              setGuided(plan)
+              document.getElementById('workspace')?.scrollTo(0, 0)
+            }}
+          >
+            {plan.roadmap ? 'Plan another round' : 'Guide me through a plan'} <ArrowRight size={16} />
+          </button>
           {step.why !== plan.why && <p>{plan.why}</p>}
           {p.draft && <p>Check your wording against the cited study and record any caveats.</p>}
           {plan.constraint && (
@@ -458,14 +522,32 @@ function Overview({
               <strong>Constraint</strong> · {plan.constraint}
             </p>
           )}
-          <label className={s.check}>
-            <input
-              type="checkbox"
-              checked={p.taskDone}
-              onChange={() => void save({ taskDone: !p.taskDone })}
+          {plan.roadmap ? (
+            <Milestones
+              roadmap={plan.roadmap}
+              toggle={async (i) => {
+                const updated = changeProgress(plan, i)
+                if (
+                  await save({
+                    plans: [updated, ...p.plans.slice(1)],
+                    taskDone: updated.roadmap!.milestones.every((m) => m.done),
+                  })
+                ) {
+                  setShort(false)
+                  setIndex(0)
+                }
+              }}
             />
-            {step.title === plan.task ? 'Mark this task complete' : plan.task}
-          </label>
+          ) : (
+            <label className={s.check}>
+              <input
+                type="checkbox"
+                checked={p.taskDone}
+                onChange={() => void save({ taskDone: !p.taskDone })}
+              />
+              {step.title === plan.task ? 'Mark this task complete' : plan.task}
+            </label>
+          )}
           <details>
             <summary>How to check a source</summary>
             <p>
@@ -482,7 +564,7 @@ function Overview({
                   <small>{new Date(item.date).toLocaleString()}</small>
                   <strong>{item.question}</strong>
                   <p>{item.why}</p>
-                  <p>{item.task}</p>
+                  {item.roadmap ? <Milestones roadmap={item.roadmap} /> : <p>{item.task}</p>}
                   <p>{item.constraint}</p>
                 </article>
               ))}

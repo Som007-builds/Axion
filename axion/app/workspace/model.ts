@@ -1,5 +1,14 @@
+import { currentTask, type Roadmap } from './planning'
+
 export type View = 'Overview' | 'Papers' | 'Notes' | 'Decisions'
-export type Plan = { question: string; constraint: string; task: string; why: string; date: string }
+export type Plan = {
+  question: string
+  constraint: string
+  task: string
+  why: string
+  date: string
+  roadmap?: Roadmap
+}
 export type Paper = { hash: string; name: string; pages: string[] }
 export type Citation = { doi: string; title: string; publication: string; year?: number }
 export type LiteratureSearch = {
@@ -106,6 +115,28 @@ export function nextSteps(p: Project, short: boolean): Step[] {
     p.papers.some((s) => s.pages.some((t) => t.toLowerCase().includes(k.toLowerCase()))),
   )
   const steps: Step[] = []
+  const task = currentTask(plan)
+  if (task) {
+    steps.push({
+      title: task.task,
+      why: task.check,
+      view: task.view,
+      action:
+        task.view === 'Notes'
+          ? 'Write a note'
+          : task.view === 'Papers'
+            ? 'Open papers'
+            : 'Open decisions',
+      discover: task.view === 'Papers' && !p.papers.length,
+    })
+  } else if (plan.roadmap) {
+    steps.push({
+      title: 'Review the decisions from this round',
+      why: 'You checked off every task. Verify which claims still need evidence before sharing the brief.',
+      view: 'Decisions',
+      action: 'Review decisions',
+    })
+  }
   if (decision && latest && latest.date > decision.date && !decision.sources.includes(latest.id)) {
     steps.push({
       title: 'Check your new evidence against the last decision',
@@ -175,10 +206,13 @@ export function nextSteps(p: Project, short: boolean): Step[] {
   }
   if (short)
     steps.unshift({
-      title: 'Write down one thing you still need to check',
-      why:
-        'In five minutes, name one missing detail ' +
-        (decision ? 'that would change your last decision.' : 'about “' + p.topic + '”.'),
+      title: task
+        ? 'Write one note toward your current task'
+        : 'Write down one thing you still need to check',
+      why: task
+        ? task.check + ' Start with one detail you can check in five minutes.'
+        : 'In five minutes, name one missing detail ' +
+          (decision ? 'that would change your last decision.' : 'about “' + p.topic + '”.'),
       action: 'Write a note',
       view: 'Notes',
     })

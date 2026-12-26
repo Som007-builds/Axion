@@ -27,6 +27,17 @@ Open **Papers → Find papers**. Enter public keywords, then choose **Search Cro
 
 Open a DOI to read the source. Choose **Keep or exclude** and record a reason. The latest choice per DOI controls the reading list. Revisit old queries in search history without contacting Crossref. Records and choice history are part of the private export. The supervisor brief still requires explicit evidence from your PDFs. This small search cannot establish novelty or complete coverage.
 
+### P4 addition · From a broad topic to a plan
+
+From **Explore questions** or a project's **Overview**, choose **Guide me through a plan**. You can still edit manually. Select a literature review or experiment, then supply one topic, setting and outcome. An experiment also needs a distinct baseline. Edit the proposed question, feasibility explanation and four tasks before saving.
+
+- **Review.** The first task uses the current PDFs or reading list when available. A round under four hours starts with one paper to check feasibility. A longer round starts with two. These are starting suggestions. They cannot establish coverage.
+- **Experiment.** Until you confirm access to data, permissions and tools, the plan covers design and feasibility. Confirming them changes the proposed tasks to include a small external pilot. Axion never runs it.
+- **Schedule.** Set a budget in whole hours and an optional deadline. Axion assigns the hours across four tasks and spaces target dates across calendar days. It has no access to your calendar. Other constraints are reminders for you to check.
+- **Resume.** Check or reopen a task on Overview. The next action and supervisor brief follow the first unfinished task. Choose **Plan another round** to preserve the earlier checklist in history. The private JSON includes both rounds.
+- **Read and learn.** Open **Research companion → Explain a concept** to search 18 local explanations with examples. Matching PDF pages are separate from the definitions. You can also select a short term in a PDF's extracted text. Unknown terms stay unresolved.
+- **Search.** In **Find papers**, choose individual terms from the plan to add to the search box. Only **Search Crossref** sends a request. Avoid unpublished or personal terms.
+
 ### Repeatable checks
 
 With the app running, use a second PowerShell window in `axion` to run `pnpm.cmd test:workspace http://127.0.0.1:3187`. This requires Edge. The test uses disposable browser contexts and browser-generated PDFs. It bypasses native dialogs and checks browser saves, source pins, revisions, downloads, storage isolation and deletion. Browser profile isolation does not establish the hosted account guarantees below.

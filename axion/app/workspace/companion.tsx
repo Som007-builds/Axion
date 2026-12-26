@@ -1,11 +1,19 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
+import { Concepts } from './concepts'
+import type { Location } from './papers'
 import { ChevronDown, Compass } from 'lucide-react'
 import { decisionHeads, nextSteps, type Project, type View } from './model'
 import s from './workspace.module.css'
 
-const prompts = ['What should I check?', 'What changed?', 'Where is evidence missing?'] as const
+const prompts = [
+  'What should I check?',
+  'What changed?',
+  'Where is evidence missing?',
+  'Explain a concept',
+] as const
 
-export function Companion({ p, view }: { p: Project; view: View }) {
+export function Companion({ p, view, open }: { p: Project; view: View; open: (loc: Location) => void }) {
+  const panel = useRef<HTMLDetailsElement>(null)
   const [mode, setMode] = useState(0)
   const decisions = decisionHeads(p)
   const last = decisions[0]
@@ -27,7 +35,7 @@ export function Companion({ p, view }: { p: Project; view: View }) {
       : 'Keep your wording as narrow as the evidence. If a comparison is missing, record the decision as unresolved and name what to check next.',
   }
   return (
-    <details className={s.companion}>
+    <details ref={panel} className={s.companion}>
       <summary>
         <Compass size={17} /> Research companion <ChevronDown size={16} />
       </summary>
@@ -83,7 +91,20 @@ export function Companion({ p, view }: { p: Project; view: View }) {
           <p>Would you reach the same conclusion with a different dataset, population or budget?</p>
         </>
       )}
-      <small>This local guide checks saved links and history. Scientific interpretation is yours.</small>
+      {mode === 3 && (
+        <Concepts
+          p={p}
+          open={(loc) => {
+            if (panel.current) panel.current.open = false
+            open(loc)
+          }}
+        />
+      )}
+      {mode !== 3 && (
+        <small>
+          This local guide checks saved links and history. Scientific interpretation is yours.
+        </small>
+      )}
     </details>
   )
 }

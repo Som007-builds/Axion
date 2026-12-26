@@ -6,6 +6,7 @@ import { original, type Upload as UploadFile } from './storage'
 import type { Editor } from './workspace'
 import s from './workspace.module.css'
 import { Discovery } from './discovery'
+import { Concepts } from './concepts'
 
 export type Location = {
   hash?: string
@@ -293,6 +294,12 @@ function Reader({
             <p>No text on this page. Inspect the original and pin the page manually.</p>
           )}
           {quote && <blockquote>{quote}</blockquote>}
+          {quote && quote.length <= 60 && (
+            <details key={quote}>
+              <summary>Explain selected term</summary>
+              <Concepts initial={quote} />
+            </details>
+          )}
           <small>
             Check the original page. Tables can lose row and column labels during extraction.
           </small>

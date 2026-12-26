@@ -125,7 +125,7 @@
 .companion {
   margin: -24px 0 18px;
 }
-.companion summary {
+.companion > summary {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -382,6 +382,8 @@ a.link:hover {
 }
 .check span {
   min-width: 0;
+}
+fieldset .check span {
   max-height: 130px;
   overflow: auto;
 }

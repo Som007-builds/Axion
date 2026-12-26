@@ -84,3 +84,13 @@ Update this log at every milestone, including failed checks and changes of direc
 - Wang passed 14/15 reader candidates, 4/7 sampling candidates and 6/6 recovered table candidates. The second paper passed 10/16. None of the accepted probe quotes covered the 40-output sampling detail or the GSM8K result of 74.4 (+17.9). Check row and column attribution during review.
 - Repeated `python -m scripts.p2_replay` against the pinned logs, plan and PDFs. All 11 results matched the separate `data/db/p2-replay-v1/` output. Original pilot files unchanged. **438 tests passed, 12 deselected, 1 warning** with network access blocked. Zero live calls and $0 additional spend.
 - Keep the 52-paper run on hold. Review the accepted claims and test targeted extraction of both missed findings before expanding coverage.
+
+### P2 · Wang findings recovered offline
+
+- Committed the preceding pilot and replay work as `c567b29` and verified the same commit on `origin/v3-p2-trusted-ingestion`. The following work is local.
+- The saved model replay still covers **0/2** targets and passes **34/44** candidates. A separate [offline PDF check](scripts/p2_wang.py) recovered **2/2** targets from Wang et al. (2203.11171, page 5). All 11 replay results remained identical. Zero live calls and $0 additional spend.
+- §3.2 reports **40 independent decoder outputs per run, averaged over 10 runs**. The full sentence is in `EXPERIMENTS[3976:4112]`, beyond the reader cutoff.
+- Table 2 reports **56.5 → 74.4 (+17.9 points)** on GSM8K for PaLM-540B, comparing CoT-prompting with self-consistency. The paired rows are in `Method[382:526]`. The check binds both scores to the PDF column and model row, checks the printed difference and retains header, caption and cell coordinates.
+- Both source spans passed the existing gate and fully covered their original probe ranges. Run `python -m scripts.p2_wang` to reproduce locally. The separate report is in `data/db/p2-wang-v1/findings.json`.
+- The first test run exposed a line-wrapped caption failure. After fixing it, **448 passed, 12 deselected, 1 warning** offline. Tests include changed counts, shifted columns, ambiguous model labels and incorrect deltas.
+- These targeted rules cover explicit sampling language and paired, left-aligned accuracy rows. They remain outside production ingestion. Review other papers and the accepted claims before scaling. The 52-paper run remains on hold.

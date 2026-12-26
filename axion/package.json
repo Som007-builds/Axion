@@ -7,6 +7,7 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
+    "test:workspace": "node tests/workspace.mjs",
     "lint": "eslint ."
   },
   "dependencies": {
@@ -22,6 +23,7 @@
     "clsx": "^2.1.1",
     "lucide-react": "^0.564.0",
     "next": "16.2.6",
+    "pdfjs-dist": "6.5.438",
     "react": "^19",
     "react-dom": "^19",
     "react-force-graph-2d": "^1.29.1",
@@ -36,6 +38,7 @@
     "@types/react-dom": "^19",
     "eslint": "^9",
     "eslint-config-next": "16.2.6",
+    "playwright-core": "1.66.1",
     "postcss": "^8.5.15",
     "tailwindcss": "^4.2.0",
     "tw-animate-css": "1.3.3",

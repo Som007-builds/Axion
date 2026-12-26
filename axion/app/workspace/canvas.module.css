@@ -1,0 +1,182 @@
+.pair,
+.fields > div,
+.map,
+.list,
+.sources,
+.revision > div {
+  display: grid;
+  min-width: 0;
+}
+.pair {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px;
+  border-block: 1px solid var(--cg-ink);
+  padding: 18px 0;
+}
+.pair > section,
+.map > *,
+.list > * {
+  min-width: 0;
+}
+.pair select,
+.filter {
+  text-overflow: ellipsis;
+}
+select.filter {
+  max-width: min(100%, 420px);
+}
+.fields > div,
+.revision > div {
+  grid-template-columns: minmax(90px, 0.42fr) repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  align-items: center;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+}
+.fields > div > span {
+  font-weight: 650;
+}
+.map {
+  grid-template-columns: 28fr 7fr 32fr 6fr 27fr;
+  align-items: center;
+  position: relative;
+  padding: 14px 0;
+}
+.sources {
+  gap: 16px;
+  grid-template-rows: 1fr 1fr;
+}
+.source,
+.target {
+  background: var(--cg-paper);
+  padding: 16px;
+  text-align: left;
+  border: 1px solid var(--line);
+}
+.source:hover {
+  border-color: var(--cg-ink);
+  background: var(--wash);
+}
+.source > span {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-size: 15px;
+  margin-top: 6px;
+}
+.finding {
+  background: var(--wash);
+  padding: 20px;
+}
+.finding h3 {
+  margin-top: 10px;
+}
+.connector {
+  width: 100%;
+  height: 100%;
+  align-self: stretch;
+  max-height: none;
+}
+.connector path {
+  fill: none;
+  stroke: var(--cg-ink);
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+}
+.arrow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.arrow:before {
+  content: '';
+  border-top: 1px solid currentColor;
+  flex: 1;
+  margin-right: -6px;
+}
+.record .revision {
+  margin-top: 15px;
+  padding: 15px 0;
+  border-top: 1px solid var(--line);
+}
+.record > div:last-child > details[open] {
+  width: 100%;
+}
+.record .revision strong {
+  margin: 0;
+}
+.list {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 20px;
+}
+.list .source,
+.list .target,
+.list .finding {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.list .source:hover {
+  text-decoration: underline;
+}
+.list .source > span,
+.list .connector {
+  display: none;
+}
+.list .finding h3 {
+  font-family: inherit;
+  font-size: 18px;
+  font-weight: 650;
+}
+.list .sources {
+  grid-template-rows: auto;
+  align-content: start;
+}
+@media (max-width: 760px) {
+  .map,
+  .list,
+  .pair {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .map .connector {
+    display: none;
+  }
+  .map .arrow {
+    transform: rotate(90deg);
+    width: 24px;
+    justify-self: center;
+  }
+  .map .arrow:before {
+    display: none;
+  }
+  .map .sources {
+    position: relative;
+    gap: 10px;
+  }
+  .map .sources:after {
+    content: '';
+    position: absolute;
+    left: 50%;
+    bottom: -12px;
+    height: 12px;
+    border-left: 1px solid currentColor;
+  }
+  .fields > div,
+  .revision > div {
+    gap: 6px;
+    grid-template-columns: 76px repeat(2, minmax(0, 1fr));
+  }
+  .fields input {
+    padding-inline: 6px;
+  }
+  .list .sources {
+    gap: 8px;
+  }
+  .source,
+  .target,
+  .finding {
+    padding: 13px;
+  }
+}

@@ -83,6 +83,9 @@ def test_percent_units_are_preserved_in_numeric_gate(tmp_path):
     "There were 27 generations.",
     "We used 10 samples and 20 outputs per question.",
     "We used 10 samples per run for each prompt.",
+    "We selected 9 candidates, with 6 votes per problem.",
+    "Temperature=8 frames per video.",
+    "We sampled 6 frames and 4 rollouts per prompt.",
 ])
 def test_counts_without_unambiguous_scope_are_not_extracted(sentence):
     assert sampling(sentence) is None
@@ -93,6 +96,36 @@ def test_training_scope_and_run_count_are_separate():
     b = sampling("The training set contains 15 reasoning paths for each problem.")
     assert a["runs"] == 6 and a["unit"] == "run" and not a["training_context"]
     assert b["training_context"] and b["unit"] == "problem" and "runs" not in b
+
+
+@pytest.mark.parametrize("text,count,unit", [
+    ("We ran 13 rollouts per test input.", 13, "input"),
+    ("We evaluated 17 candidates per long-form chain.", 17, "chain"),
+    ("We record T=24 frames per video.", 24, "video"),
+    ("We obtained 5 completions from each student policy.", 5, "policy"),
+    ("We collect 2 responses for each sample.", 2, "sample"),
+])
+def test_sampling_preserves_the_printed_denominator(text, count, unit):
+    result = sampling(text)
+    assert (result["count"], result["unit"]) == (count, unit)
+
+
+def test_table_header_and_method_qualifier(tmp_path):
+    path = tmp_path / "layout.pdf"
+    with fitz.open() as doc:
+        page = doc.new_page()
+        for x, y, token in [
+            (90, 40, "Model builds on earlier work for this real test"),
+            (90, 60, "Prompting Method"), (230, 60, "hit@7"), (315, 60, "Recall"),
+            (25, 80, "Comparator (Base)"), (230, 80, "11"), (315, 80, "16"),
+            (90, 100, "Elm"), (230, 100, "21"), (315, 100, "37"),
+            (30, 120, "Table 5: Model comparison."),
+        ]:
+            page.insert_text((x, y), token)
+        doc.save(path)
+    items = [i["fields"] for i in discover_pdf(path)["findings"]]
+    assert [i["benchmark"] for i in items] == ["hit@7", "Recall"]
+    assert all(i["group"] == "" and i["rows"][0]["method"] == "Comparator (Base)" for i in items)
 
 
 @pytest.mark.skipif(not all((PAPERS / f"{p.pid}.pdf").is_file() for p in PROBES),

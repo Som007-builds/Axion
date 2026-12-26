@@ -1,4 +1,5 @@
 import type { Project, Pin, Note } from './model'
+import type { Basis } from './experiment'
 
 export const fields = ['Method', 'Dataset', 'Split', 'Metric', 'Unit', 'Budget', 'Result'] as const
 export type Field = (typeof fields)[number]
@@ -73,6 +74,55 @@ export function activeComparisons(p: Project) {
   const all = p.comparisons ?? []
   const replaced = new Set(all.map((c) => c.previous))
   return all.filter((c) => !replaced.has(c.id))
+}
+
+// Each protocol keeps the exact evidence revision selected at planning time.
+export function experimentSources(p: Project): Basis[] {
+  const held = new Set(pendingReviews(p).map((r) => 'decision/' + r.decision.id))
+  const current = new Set(
+    targets(p)
+      .filter((t) => t.current && !held.has(t.key))
+      .map((t) => t.key),
+  )
+  const sources: Basis[] = []
+  for (const review of activeSyntheses(p)) {
+    if (!current.has(review.target)) continue
+    const check = synthesisCheck(p, review)
+    if (!check.ready) continue
+    sources.push({
+      key: 'synthesis/' + review.id,
+      label: 'Synthesis · ' + review.theme,
+      pins: [...new Set(check.selected.flatMap((c) => c.sources.map((s) => s.pin)))],
+      hypothesis: review.alternatives?.a,
+      alternative: review.alternatives?.b,
+      test: review.alternatives?.test || review.limitation,
+    })
+  }
+  for (const entry of activeComparisons(p)) {
+    if (!current.has(entry.target) || !resolveSources(p, entry.sources)) continue
+    const [a, b] = entry.sources.map((s) => s.values)
+    sources.push({
+      key: 'comparison/' + entry.id,
+      label: entry.interpretation + ' · ' + entry.reason,
+      pins: entry.sources.map((s) => s.pin),
+      test: inspect(entry.sources).reason,
+      metric: a.Metric === b.Metric ? a.Metric : undefined,
+      unit: a.Unit === b.Unit ? a.Unit : undefined,
+    })
+  }
+  for (const note of pins(p)) {
+    const { pin } = note
+    const page = p.papers.find((paper) => paper.hash === pin.hash)?.pages[pin.page - 1]
+    if (page !== undefined && page.includes(pin.quote))
+      sources.push({
+        key: 'pin/' + note.id,
+        label: pinLabel(p, note) + ' · ' + (pin.quote.slice(0, 70) || 'Whole page'),
+        pins: [note.id],
+      })
+  }
+  const plan = p.plans[0]
+  sources.push({ key: 'plan/' + plan.date, label: 'Question · ' + plan.question, pins: [] })
+  return sources
 }
 
 function normalise(value?: string) {
@@ -221,7 +271,12 @@ export function correctionPlan(
         direct.some(({ old, next }) => [old.target, next.target].includes('decision/' + d.id))),
   )
   const syntheses = activeSyntheses(p).filter((s) => s.evidence.some((e) => affected.has(e.id)))
-  return { changes, updates, selected, decisions, syntheses }
+  const basisKeys = new Set([
+    ...selected.map(({ old }) => 'comparison/' + old.id),
+    ...syntheses.map((s) => 'synthesis/' + s.id),
+  ])
+  const experiments = (p.experiments ?? []).filter((e) => basisKeys.has(e.protocol.basis.key))
+  return { changes, updates, selected, decisions, syntheses, experiments }
 }
 
 export function correctedComparisons(

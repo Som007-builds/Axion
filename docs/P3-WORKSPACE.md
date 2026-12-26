@@ -60,6 +60,25 @@ In **Canvas**, open **Edit comparison**. Check the proposed change against the s
 
 In **Decisions**, review the original wording and changes. Keep the decision with a private reason or revise it. Pending decisions and material linked to them stay out of the brief. In **Synthesis**, choose **Revise synthesis → Refresh evidence**. Review replacement comparisons and reassess their ratings before sharing. Unchanged comparisons retain their ratings.
 
+### P6 · Run a paired experiment
+
+Choose **Plan a test** on a Canvas comparison or synthesis. Alternatively, use **Experiments → Plan an experiment** and select a question or pin. Check the source passages. A synthesis can supply the two explanations and the observation that might distinguish them.
+
+1. Save your methods, data version, procedure, controls, metric and unit. Set the direction, minimum improvement and number of paired runs. **Lock protocol** saves a local snapshot. It is not an external preregistration.
+2. Select **Start run log**. Run both methods on matched inputs outside Axion. Record settings and deviations. Enter a pair manually or preview a CSV with this exact column order.
+
+   ```csv
+   run,baseline,test
+   seed-01,80,82
+   seed-02,80,80
+   seed-03,81,77
+   ```
+
+3. Inspect the calculation. Here, with accuracy in % and higher scores preferred, the gains are +2, 0 and −4 percentage points. The mean gain of about −0.67 misses a planned minimum of +2. Lower-is-better metrics reverse the subtraction. This is a descriptive comparison of equally weighted pairs.
+4. Explain the outcome and limitations. Opt in to share a summary in **Decisions**. Extra runs are exploratory, leave the planned result intact and require a new review before sharing. Corrected evidence can withhold a previously shared experiment. Use **Plan follow-up** to test a revised protocol while retaining the original.
+
+Use unique run IDs, decimal points and no unit symbols in numeric cells. Each import accepts up to 1,000 pairs and 256 KB. Check values before saving. Entries are append-only in this version. The private JSON retains inputs and their provenance. Keep original data and code separately.
+
 ### Repeatable checks
 
 With the app running, use a second PowerShell window in `axion` to run `pnpm.cmd test:workspace http://127.0.0.1:3187`. This requires Edge. The test uses disposable browser contexts and browser-generated PDFs. It bypasses native dialogs and checks browser saves, source pins, revisions, downloads, storage isolation and deletion. Browser profile isolation does not establish the hosted account guarantees below.
@@ -75,9 +94,10 @@ Extend the existing Axion web app at `/workspace`. Leave the graph prototype at 
 | Papers | Add multiple PDFs and search their text. | Inspect the original page. Pin an excerpt or flag a whole table for human review. |
 | Notes | Write an observation or reopen a source. | Link the note to a decision. Private notes stay out of the supervisor brief. |
 | Canvas | Compare two pinned findings or synthesize a theme across papers. | Reopen the PDFs, test competing explanations or share the review in the brief. |
+| Experiments | Lock a protocol, log paired runs and inspect the gain. | Explain limitations and decide whether to share the result. |
 | Decisions | Compare wording, rationale and evidence across revisions. | Revisit a decision with new evidence or export a brief. |
 
-On narrow screens stack reading and annotation in that order. Keep the project switcher and the same five destinations. Restore context from the saved project. Avoid a blocking tour.
+On narrow screens stack reading and annotation in that order. Keep the project switcher and the same six destinations. Restore context from the saved project. Avoid a blocking tour.
 
 ## Data and trust
 

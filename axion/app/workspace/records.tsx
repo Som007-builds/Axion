@@ -238,7 +238,8 @@ export function Decisions({ p, save, open }: Editor & Open) {
           <h2>Supervisor brief</h2>
           <p>
             Includes current decisions, linked sources and comparisons you marked for sharing. A shared
-            synthesis appears only while every included comparison is current and shared.
+            synthesis appears only while every included comparison is current and shared. Experiment
+            summaries require separate approval and current evidence.
           </p>
           <pre>{report}</pre>
           <button className={s.primary} onClick={download}>

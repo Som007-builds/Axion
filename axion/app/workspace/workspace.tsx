@@ -8,6 +8,7 @@ import {
   Check,
   Compass,
   FileText,
+  FlaskConical,
   FolderOpen,
   History,
   Lightbulb,
@@ -24,6 +25,7 @@ import { Decisions, Notes } from './records'
 import { Companion } from './companion'
 import { ResearchCanvas } from './canvas'
 import { SampleCheck } from './impact'
+import { Experiments, type NewTest } from './experiments'
 import { Planner, Milestones } from './planner'
 import { changeProgress } from './planning'
 import { exportRecord } from './download'
@@ -38,6 +40,7 @@ const tabs = {
   Papers: BookOpen,
   Notes: NotebookPen,
   Canvas: Waypoints,
+  Experiments: FlaskConical,
   Decisions: History,
 }
 const lastProject = 'axion-project-v1'
@@ -51,6 +54,7 @@ export default function Workspace() {
   const [view, setView] = useState<View>('Overview')
   const [target, setTarget] = useState<Location>({})
   const [editing, setEditing] = useState(false)
+  const [test, setTest] = useState<NewTest>()
   const project = list.find((item) => item.id === active)
 
   useEffect(() => {
@@ -72,6 +76,7 @@ export default function Workspace() {
     document.getElementById('workspace')?.scrollTo(0, 0)
   }
   function switchTo(id: string) {
+    setTest(undefined)
     setActive(id)
     try {
       localStorage.setItem(lastProject, id)
@@ -173,9 +178,25 @@ export default function Workspace() {
             <div hidden={view !== 'Canvas'}>
               <ResearchCanvas
                 {...editor}
+                planTest={(basis) => {
+                  if (!test) setTest({ basis })
+                  go('Experiments')
+                }}
+                planning={!!test}
                 busy={busy}
                 open={(loc) => go('Papers', loc)}
                 decide={() => go('Decisions')}
+              />
+            </div>
+            <div hidden={view !== 'Experiments'}>
+              <Experiments
+                {...editor}
+                start={test}
+                setStart={setTest}
+                busy={busy}
+                open={(loc) => go('Papers', loc)}
+                canvas={() => go('Canvas')}
+                decisions={() => go('Decisions')}
               />
             </div>
             <div hidden={view !== 'Decisions'}>

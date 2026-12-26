@@ -23,6 +23,8 @@ export function Companion({ p, view, open }: { p: Project; view: View; open: (lo
   const unlinked = pins.filter((n) => !decisions.some((d) => d.sources.includes(n.id)))
   const unreadable = p.papers.reduce((n, paper) => n + paper.pages.filter((page) => !page).length, 0)
   const context = {
+    Experiments:
+      'Change one thing at a time. Record the same metric for both methods on each matched run. Decide how much improvement would matter before looking at results.',
     Canvas:
       'Use separate papers. Check what each number measures, which examples were tested and what resources each method used. Leave a comparison unresolved if the evidence is missing.',
     Overview: nextSteps(p, false)[0].why,

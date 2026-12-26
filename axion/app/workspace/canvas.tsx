@@ -30,7 +30,13 @@ import type { Editor } from './workspace'
 import s from './workspace.module.css'
 import c from './canvas.module.css'
 
-type Props = Editor & { busy: boolean; open: (loc: Location) => void; decide: () => void }
+type Props = Editor & {
+  busy: boolean
+  open: (loc: Location) => void
+  decide: () => void
+  planTest: (basis: string) => void
+  planning: boolean
+}
 type Draft = ComparisonDraft
 const sides = ['A', 'B']
 
@@ -371,7 +377,12 @@ function ComparisonForm({
               <b>Recheck synthesis</b> · {item.theme}
             </p>
           ))}
-          {impact.decisions.length + impact.syntheses.length > 0 ? (
+          {impact.experiments.map((test) => (
+            <p key={test.id}>
+              <b>Recheck experiment</b> · {test.protocol.hypothesis}
+            </p>
+          ))}
+          {impact.decisions.length + impact.syntheses.length + impact.experiments.length > 0 ? (
             <small>These items stay out of the supervisor brief until you review them.</small>
           ) : (
             <small>No linked decisions or syntheses need review.</small>
@@ -409,7 +420,13 @@ function ComparisonRecord({
   open,
   edit,
   decide,
-}: Pick<Props, 'p' | 'open' | 'decide'> & { entry: Comparison; list: boolean; edit: () => void }) {
+  planTest,
+  planning,
+}: Pick<Props, 'p' | 'open' | 'decide' | 'planTest' | 'planning'> & {
+  entry: Comparison
+  list: boolean
+  edit: () => void
+}) {
   const link = targets(p).find((t) => t.key === entry.target)
   const pair = resolveSources(p, entry.sources)
   const note = p.notes.find((n) => n.id === entry.note && !n.pin)
@@ -469,6 +486,13 @@ function ComparisonRecord({
           <button className={s.link} onClick={edit}>
             Edit comparison
           </button>
+          {pair &&
+            link?.current &&
+            !pendingReviews(p).some((r) => entry.target === 'decision/' + r.decision.id) && (
+              <button className={s.link} onClick={() => planTest('comparison/' + entry.id)}>
+                {planning ? 'Resume protocol' : 'Plan a test'}
+              </button>
+            )}
         </div>
         {!list && (
           <div className={c.arrow} aria-hidden="true">
@@ -643,6 +667,8 @@ export function ResearchCanvas(props: Props) {
                     open={open}
                     edit={() => select(entry)}
                     decide={decide}
+                    planTest={props.planTest}
+                    planning={props.planning}
                   />
                 ))}
               </>

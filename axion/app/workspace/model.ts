@@ -11,9 +11,11 @@ import {
   type Synthesis,
   type Confirmation,
   pendingReviews,
+  experimentSources,
 } from './evidence'
+import { experimentBrief, remaining, type Experiment } from './experiment'
 
-export type View = 'Overview' | 'Papers' | 'Notes' | 'Canvas' | 'Decisions'
+export type View = 'Overview' | 'Papers' | 'Notes' | 'Canvas' | 'Experiments' | 'Decisions'
 export type Plan = {
   question: string
   constraint: string
@@ -68,6 +70,7 @@ export type Project = {
   comparisons?: Comparison[]
   syntheses?: Synthesis[]
   confirmations?: Confirmation[]
+  experiments?: Experiment[]
 }
 
 export const now = () => new Date().toISOString()
@@ -142,6 +145,26 @@ export function nextSteps(p: Project, short: boolean): Step[] {
       view: 'Decisions',
       action: 'Review changes',
     })
+  const latestTest = p.experiments?.[0]
+  if (latestTest) {
+    const current = experimentSources(p).some((b) => b.key === latestTest.protocol.basis.key)
+    const left = remaining(latestTest)
+    if (!current || left || latestTest.findings[0]?.batchCount !== latestTest.batches.length)
+      steps.push({
+        title: !current
+          ? 'Recheck the evidence behind your experiment'
+          : left
+            ? 'Continue your experiment'
+            : 'Explain your experiment result',
+        why: !current
+          ? 'The original evidence changed. Review the saved protocol before using this result.'
+          : left
+            ? latestTest.protocol.metric + ' · ' + left + ' paired runs remaining.'
+            : 'Record what the result means and where it may not apply.',
+        view: 'Experiments',
+        action: 'Open experiments',
+      })
+  }
   const task = currentTask(plan)
   if (task) {
     steps.push({
@@ -153,7 +176,9 @@ export function nextSteps(p: Project, short: boolean): Step[] {
           ? 'Write a note'
           : task.view === 'Papers'
             ? 'Open papers'
-            : 'Open decisions',
+            : task.view === 'Experiments'
+              ? 'Open experiments'
+              : 'Open decisions',
       discover: task.view === 'Papers' && !p.papers.length,
     })
   } else if (plan.roadmap) {
@@ -324,6 +349,7 @@ export function brief(p: Project) {
     'Next task — ' + (p.taskDone ? 'Completed · ' : '') + plan.task,
     ...synthesisBrief(p),
     ...comparisonBrief(p),
+    ...experimentBrief(p.experiments ?? [], experimentSources(p)),
     ...decisionHeads(p)
       .filter((d) => !held.has(d.id))
       .map((d) =>

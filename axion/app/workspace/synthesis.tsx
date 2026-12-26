@@ -19,7 +19,12 @@ import type { Editor } from './workspace'
 import s from './workspace.module.css'
 import c from './canvas.module.css'
 
-type Props = Editor & { busy: boolean; open: (location: Pin) => void }
+type Props = Editor & {
+  busy: boolean
+  open: (location: Pin) => void
+  planTest: (basis: string) => void
+  planning: boolean
+}
 const sides = ['a', 'b'] as const
 function clearReading(id: string): Assessment {
   return { id, a: 'Unclear', b: 'Unclear' }
@@ -383,6 +388,12 @@ export function SynthesisView(props: Props) {
               <button className={s.link} onClick={() => select(review)}>
                 Revise synthesis
               </button>
+              {check.ready &&
+                !pendingReviews(p).some((r) => review.target === 'decision/' + r.decision.id) && (
+                  <button className={s.link} onClick={() => props.planTest('synthesis/' + review.id)}>
+                    {props.planning ? 'Resume protocol' : 'Plan a test'}
+                  </button>
+                )}
             </div>
           </article>
         )

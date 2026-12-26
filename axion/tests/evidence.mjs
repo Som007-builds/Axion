@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   activeComparisons,
+  experimentSources,
   allowed,
   comparisonBrief,
   inspect,
@@ -81,6 +82,33 @@ const three = {
     { id: 'c', body: 'private note', pin: { hash: 'c', page: 1, quote: 'third excerpt' } },
   ],
 }
+
+test('experiment sources link to the original pins and drop corrected versions', () => {
+  const sources = experimentSources(three)
+  const synthesis = sources.find((b) => b.key === 'synthesis/first')
+  assert.deepEqual(new Set(synthesis.pins), new Set(['a', 'b', 'c']))
+  assert.equal(synthesis.test, 'Repeat with fixed examples.')
+  assert.equal(synthesis.hypothesis, 'Extra samples')
+  const experiments = sources.map((basis) => ({ protocol: { basis } }))
+  const plan = correctionPlan({ ...three, experiments }, item, {
+    ...item,
+    reason: 'Updated explanation',
+  })
+  assert.deepEqual(
+    plan.experiments.map((e) => e.protocol.basis.key),
+    ['synthesis/first', 'comparison/one'],
+  )
+  const corrected = {
+    ...three,
+    comparisons: [{ ...item, id: 'latest', previous: item.id }, item, other],
+  }
+  const remaining = experimentSources(corrected).map((b) => b.key)
+  assert(!remaining.includes('synthesis/first'))
+  assert(!remaining.includes('comparison/one'))
+  assert(remaining.includes('comparison/latest'))
+  assert(remaining.includes('pin/a'))
+  assert(remaining.includes('plan/v1'))
+})
 
 test('sample counts preserve the source wording and ambiguous passages stay unresolved', () => {
   assert.deepEqual(sampleCounts('from forty samples'), [

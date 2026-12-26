@@ -111,3 +111,20 @@ Update this log at every milestone, including failed checks and changes of direc
 - **Review opportunity.** In 2205.10625 p. 7, the prose reports 60.97% for chain-of-thought on GSM8K. Table 11 reports 60.87%, repeated in Table 12 on p. 8. Both p. 7 sources give 62.39% for least-to-most. Neither comparison surfaced automatically. Show both passages and flag the discrepancy for review before a user cites the gain.
 - Next, retrieve relevant passages and tables by research question, then check row labels, column headings and experimental conditions against the source. Keep these eight examples for regression tests and reserve fresh papers for evaluation. Hold production rollout and paid extraction.
 - Reproduce with `python -m scripts.p2_transfer` in the project environment. **464 tests passed, 12 deselected, 1 warning**. Zero live LLM calls, $0 spend and no graph writes.
+
+### P2 · Offline evidence discovery and discrepancy review
+
+- Pushed the preceding transfer check as `084af74`. Removed seven obsolete branches locally and on GitHub after confirming their tips were in both `origin/main` and P2. Kept `main` and `v3-p2-trusted-ingestion`. The discovery work below is local.
+- [Discovery](ingestion/evidence_discovery.py) ranks passages for a question, identifies explicit sampling counts with their scope and reads benchmark columns across grouped PDF rows. It records the source file hash, PDF page, page text hash, exact character range and table cell coordinates. Outputs await review. The production graph and UI are unchanged.
+- [Offline validation](scripts/p2_validate_discovery.py) scanned **52 hash-checked PDFs, 1,311 pages** without supplying paper-specific queries, target values or page numbers to extraction. Scoring then checked the eight known source passages, values, methods and conditions. These are development cases. Precision and recall on unseen papers remain open.
+
+| Known cases | Wang rules | Discovery |
+|---|---:|---:|
+| Sampling scope and count | 0/4 | 4/4 |
+| GSM8K method comparisons | 0/4 | 4/4 |
+| Prose versus table discrepancy | 0/1 | 1/1 |
+
+- Exactly one review flag appeared. In 2205.10625 p. 7, the prose gives **60.97%** for chain-of-thought and Table 11 gives **60.87%**. Both give **62.39%** for least-to-most. The implied gains are **1.42** and **1.52** percentage points. Both source readings are preserved. No value was silently corrected.
+- The initial report failed an independent citation check because the PDF library's text modes produced different offsets. Quarantined that output, matched the reader's text flags and reran the full scan. All ten saved references now round-trip with the reader. The validator blocks saving on a mismatched page hash or quote.
+- Run `python -m scripts.p2_discover data/papers/2205.10625.pdf --query "GSM8K prompting"` or `python -m scripts.p2_validate_discovery`. The local report is `data/db/p2-discovery-v1/validation.json`. **485 passed, 12 deselected, 1 warning**. No live LLM calls or spend.
+- Limits include scanned pages without text, complex headers and comparisons without explicit method names or a nearby table reference. Next, check fresh papers independently and review false alarms before integrating the flags into the workspace.

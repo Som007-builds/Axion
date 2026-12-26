@@ -263,6 +263,86 @@ try {
   assert.match(result, /Second comparison.pdf · p. 2/)
   assert.doesNotMatch(result, /Mistaken same-budget reading|Private observation|Private note content/)
   await page.setViewportSize({ width: 1300, height: 820 })
+  await click('Close preview')
+  await click('Papers')
+  await upload.setInputFiles(await pdf('Third comparison'))
+  await button('My PDFs (3)').waitFor()
+  await field('Search papers').fill('Third comparison')
+  await page.getByRole('button', { name: /Third comparison.pdf · p. 2/ }).click()
+  await page.locator('canvas').waitFor()
+  await text.focus()
+  await text.press('Control+a')
+  await click('Pin passage')
+  await button('Saved · Open notes').waitFor()
+  await click('Canvas')
+  await click('Compare pins')
+  for (const [key, value] of Object.entries({
+    Method: 'Example',
+    Dataset: 'D',
+    Split: 'test',
+    Metric: 'accuracy',
+    Unit: '%',
+    Budget: '40 samples',
+    Result: '89',
+  })) {
+    for (const side of ['A', 'B']) await field(key + ' ' + side).fill(value)
+  }
+  await interpretation.selectOption('Consistent')
+  await explanation.fill('Same reported accuracy at forty samples.')
+  await share.check()
+  await click('Save comparison')
+  await click('Synthesis')
+  await click('New synthesis')
+  await field('Theme').fill('Sampling and accuracy')
+  await page.getByRole('checkbox', { name: 'Investigate competing explanations' }).check()
+  await field('Explanation A').fill('Extra samples improve the estimate.')
+  await field('Explanation B').fill('The examples are easier.')
+  const include = (i) => page.getByRole('checkbox', { name: new RegExp('Include comparison ' + i) })
+  await include(1).check()
+  assert(await button('Save synthesis').isDisabled())
+  await include(2).check()
+  await page.getByText('3 distinct PDFs · 2 of 2 comparisons').waitFor()
+  const rating = page.getByRole('combobox', { name: 'Evidence for A · comparison 2' })
+  await rating.selectOption('Supports')
+  await field('Explanation A').fill('The larger budget helps.')
+  assert.equal(await rating.inputValue(), 'Unclear')
+  await rating.selectOption('Supports')
+  await field('What do these papers suggest together?').fill('The two larger runs agree.')
+  await field('What disagrees or remains unknown?').fill('Difficulty may vary.')
+  await field('What observation would distinguish A from B?').fill('Vary samples on fixed examples.')
+  await page.setViewportSize({ width: 320, height: 780 })
+  await checkWidth()
+  await page.getByRole('checkbox', { name: /Include this synthesis/ }).check()
+  await click('Save synthesis')
+  await button('Revise synthesis').waitFor()
+  await page.reload()
+  await click('Canvas')
+  await click('Synthesis')
+  await page.getByText('3 current PDFs · 2 current comparisons').click()
+  await page.getByText('A · Supports / B · Unclear').waitFor()
+  await checkWidth()
+  const readBrief = async () => {
+    await click('Go to decisions and brief')
+    await click('Preview brief')
+    const download = page.waitForEvent('download')
+    await click('Download brief')
+    const body = await readFile(await (await download).path(), 'utf8')
+    await click('Close preview')
+    return body
+  }
+  const synthesis = await readBrief()
+  assert.match(synthesis, /Researcher synthesis · Sampling and accuracy/)
+  assert.match(synthesis, /Vary samples on fixed examples/)
+  assert.doesNotMatch(synthesis, /Private observation|Private note content/)
+  await click('Canvas')
+  await click('List')
+  await button('Edit comparison').first().click()
+  await explanation.fill('Same numbers, with different participants.')
+  await click('Save correction')
+  await click('Synthesis')
+  await page.getByText(/Evidence or focus changed/).waitFor()
+  assert.doesNotMatch(await readBrief(), /Researcher synthesis|Vary samples on fixed examples/)
+  await page.setViewportSize({ width: 1300, height: 820 })
   const other = await browser.newPage()
   await other.goto(url.href)
   await other.getByRole('button', { name: 'Explore questions' }).waitFor()
@@ -375,7 +455,7 @@ try {
   assert.deepEqual(searches, ['sampling comparison', 'empty', 'offline'])
   assert.deepEqual(errors, [])
   console.log(
-    'PASS · onboarding, planning, glossary, revision history, PDFs, search, pins, notes, decisions, export, browser isolation, stale writes, deletion and offline requests',
+    'PASS · onboarding, planning, glossary, revisions, PDFs, search, pins, notes, decisions, comparisons, synthesis, competing explanations, export, browser isolation, stale writes, deletion and offline requests',
   )
 } finally {
   await browser.close()

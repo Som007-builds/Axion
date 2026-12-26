@@ -44,6 +44,14 @@ In **Papers**, pin a passage or page from each of two different PDFs. Choose **C
 
 Save your interpretation and reason. **Map** and **List** show the same comparisons. Edit either view to correct the record and expand the revisions to see earlier readings. Sharing is opt-in. Preview the supervisor brief before downloading it. Draft comparisons, private notes and comparisons linked to superseded questions or decisions stay out.
 
+### P5 · Synthesize a theme
+
+Save at least two comparisons that cover three distinct PDFs and point to the same question, decision or draft. In **Canvas → Synthesis → New synthesis**, choose the focus and name a theme. Include relevant comparisons, including disagreements. Axion counts each PDF once, checks for differing entries on reused pins and flags missing or changing conditions. Two different files may still report the same study.
+
+For **Investigate competing explanations**, write two possibilities and rate how each comparison bears on each one. Incomplete, incompatible, unresolved or incorrectly extracted evidence stays unclear. Changing either explanation resets the ratings. Describe what the papers suggest, what remains uncertain and what observation could distinguish the explanations. Axion highlights mixed ratings and gaps. You draw the conclusion.
+
+Sharing requires a separate opt-in for the synthesis and every included comparison. Changing an included comparison or superseding its question or decision removes the synthesis from the brief. Choose **Revise synthesis**, remove outdated links, select the latest evidence and reassess before sharing again. The private project export retains earlier versions.
+
 ### Repeatable checks
 
 With the app running, use a second PowerShell window in `axion` to run `pnpm.cmd test:workspace http://127.0.0.1:3187`. This requires Edge. The test uses disposable browser contexts and browser-generated PDFs. It bypasses native dialogs and checks browser saves, source pins, revisions, downloads, storage isolation and deletion. Browser profile isolation does not establish the hosted account guarantees below.
@@ -58,7 +66,7 @@ Extend the existing Axion web app at `/workspace`. Leave the graph prototype at 
 | Overview | Resume the last decision or follow one suggestion. | Change the plan, get a shorter task, inspect evidence or record a decision. |
 | Papers | Add multiple PDFs and search their text. | Inspect the original page. Pin an excerpt or flag a whole table for human review. |
 | Notes | Write an observation or reopen a source. | Link the note to a decision. Private notes stay out of the supervisor brief. |
-| Canvas | Compare two pinned findings and explain what they mean. | Reopen the PDFs, revise an interpretation or include it in the brief. |
+| Canvas | Compare two pinned findings or synthesize a theme across papers. | Reopen the PDFs, test competing explanations or share the review in the brief. |
 | Decisions | Compare wording, rationale and evidence across revisions. | Revisit a decision with new evidence or export a brief. |
 
 On narrow screens stack reading and annotation in that order. Keep the project switcher and the same five destinations. Restore context from the saved project. Avoid a blocking tour.

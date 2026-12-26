@@ -17,6 +17,7 @@ import {
   type Observation,
 } from './evidence'
 import { now } from './model'
+import { SynthesisView } from './synthesis'
 import type { Location } from './papers'
 import type { Editor } from './workspace'
 import s from './workspace.module.css'
@@ -435,7 +436,7 @@ function ComparisonRecord({
 
 export function ResearchCanvas(props: Props) {
   const { p, open, decide } = props
-  const [list, setList] = useState(false)
+  const [mode, setMode] = useState<'map' | 'list' | 'synthesis'>('map')
   const [editing, setEditing] = useState<Comparison | 'new'>()
   const [filter, setFilter] = useState('')
   const current = activeComparisons(p)
@@ -446,85 +447,96 @@ export function ResearchCanvas(props: Props) {
     if (!next) setFilter('')
     document.getElementById('workspace')?.scrollTo(0, 0)
   }
-  if (editing)
-    return (
-      <ComparisonForm
-        {...props}
-        previous={editing === 'new' ? undefined : editing}
-        close={() => select()}
-      />
-    )
   return (
     <>
-      <div className={s.row}>
-        <h1>Research canvas</h1>
-        {pairAvailable(p) && (
-          <button className={s.primary} onClick={() => select('new')}>
-            <Plus size={16} />
-            Compare pins
-          </button>
+      {editing && (
+        <ComparisonForm
+          {...props}
+          previous={editing === 'new' ? undefined : editing}
+          close={() => select()}
+        />
+      )}
+      <div hidden={!!editing}>
+        <div className={s.row}>
+          <h1>Research canvas</h1>
+          {pairAvailable(p) && (
+            <button className={s.primary} onClick={() => select('new')}>
+              <Plus size={16} />
+              Compare pins
+            </button>
+          )}
+        </div>
+        {!current.length ? (
+          <div className={s.empty}>
+            <h2>{pairAvailable(p) ? 'Which results belong together?' : 'Start with two papers'}</h2>
+            <p>{p.plans[0].question}</p>
+            <p>
+              Pin a passage or page in each PDF. Compare study conditions, then record what the evidence
+              means for your question.
+            </p>
+            <button className={s.link} onClick={() => open({})}>
+              Open papers <ArrowRight size={16} />
+            </button>
+          </div>
+        ) : (
+          <>
+            <div className={s.modes}>
+              <button aria-pressed={mode === 'map'} onClick={() => setMode('map')}>
+                <Waypoints size={18} />
+                Map
+              </button>
+              <button aria-pressed={mode === 'list'} onClick={() => setMode('list')}>
+                <List size={18} />
+                List
+              </button>
+              <button aria-pressed={mode === 'synthesis'} onClick={() => setMode('synthesis')}>
+                Synthesis
+              </button>
+            </div>
+            <div hidden={mode !== 'synthesis'}>
+              <SynthesisView {...props} />
+            </div>
+            {mode !== 'synthesis' && (
+              <>
+                <div className={s.row}>
+                  <p>
+                    {visible.length} {visible.length === 1 ? 'comparison' : 'comparisons'} ·{' '}
+                    {visible.filter((v) => v.interpretation === 'Unresolved').length} unresolved
+                  </p>
+                  <select
+                    className={c.filter}
+                    aria-label="Filter comparisons by target"
+                    value={filter}
+                    onChange={(e) => setFilter(e.target.value)}
+                  >
+                    <option value="">All linked items</option>
+                    {choices.map((t) => (
+                      <option key={t.key} value={t.key}>
+                        {t.kind} · {t.label}
+                        {!t.current ? ' (earlier revision)' : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                {visible.map((entry) => (
+                  <ComparisonRecord
+                    key={entry.id}
+                    p={p}
+                    entry={entry}
+                    list={mode === 'list'}
+                    open={open}
+                    edit={() => select(entry)}
+                    decide={decide}
+                  />
+                ))}
+              </>
+            )}
+            <button className={s.link} onClick={decide}>
+              Go to decisions and brief <ArrowRight size={16} />
+            </button>
+          </>
         )}
       </div>
-      {!current.length ? (
-        <div className={s.empty}>
-          <h2>{pairAvailable(p) ? 'Which results belong together?' : 'Start with two papers'}</h2>
-          <p>{p.plans[0].question}</p>
-          <p>
-            Pin a passage or page in each PDF. Compare study conditions, then record what the evidence
-            means for your question.
-          </p>
-          <button className={s.link} onClick={() => open({})}>
-            Open papers <ArrowRight size={16} />
-          </button>
-        </div>
-      ) : (
-        <>
-          <div className={s.modes}>
-            <button aria-pressed={!list} onClick={() => setList(false)}>
-              <Waypoints size={18} />
-              Map
-            </button>
-            <button aria-pressed={list} onClick={() => setList(true)}>
-              <List size={18} />
-              List
-            </button>
-          </div>
-          <div className={s.row}>
-            <p>
-              {visible.length} {visible.length === 1 ? 'comparison' : 'comparisons'} ·{' '}
-              {visible.filter((v) => v.interpretation === 'Unresolved').length} unresolved
-            </p>
-            <select
-              className={c.filter}
-              aria-label="Filter comparisons by target"
-              value={filter}
-              onChange={(e) => setFilter(e.target.value)}
-            >
-              <option value="">All linked items</option>
-              {choices.map((t) => (
-                <option key={t.key} value={t.key}>
-                  {t.kind} · {t.label}
-                  {!t.current ? ' (earlier revision)' : ''}
-                </option>
-              ))}
-            </select>
-          </div>
-          {visible.map((entry) => (
-            <ComparisonRecord
-              key={entry.id}
-              p={p}
-              entry={entry}
-              list={list}
-              open={open}
-              edit={() => select(entry)}
-              decide={decide}
-            />
-          ))}
-          <button className={s.link} onClick={decide}>
-            Go to decisions and brief <ArrowRight size={16} />
-          </button>
-        </>
-      )}
     </>
   )
 }

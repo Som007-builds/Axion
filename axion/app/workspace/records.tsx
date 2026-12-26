@@ -221,8 +221,8 @@ export function Decisions({ p, save, open }: Editor & Open) {
         <section className={s.guidance}>
           <h2>Supervisor brief</h2>
           <p>
-            Includes current decisions, linked sources and comparisons you marked for sharing. Check the
-            wording before sharing.
+            Includes current decisions, linked sources and comparisons you marked for sharing. A shared
+            synthesis appears only while every included comparison is current and shared.
           </p>
           <pre>{report}</pre>
           <button className={s.primary} onClick={download}>

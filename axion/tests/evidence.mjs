@@ -8,6 +8,9 @@ import {
   pairAvailable,
   percentages,
   resolveSources,
+  activeSyntheses,
+  synthesisBrief,
+  synthesisCheck,
 } from '../app/workspace/evidence.ts'
 
 const base = {
@@ -42,6 +45,99 @@ const item = {
   reason: 'original reasoning',
   share: true,
 }
+
+const other = {
+  ...item,
+  id: 'two',
+  sources: [{ pin: 'c', values: { ...base, Budget: 'two passes', Split: 'train' } }, pair()[1]],
+  interpretation: 'Different conditions',
+}
+const synthesis = {
+  id: 'first',
+  target: item.target,
+  theme: 'Budget effects',
+  summary: 'Results vary.',
+  limitation: 'Different splits.',
+  share: true,
+  evidence: [
+    { id: 'one', a: 'Challenges', b: 'Unclear' },
+    { id: 'two', a: 'Unclear', b: 'Supports' },
+  ],
+  alternatives: { a: 'Extra samples', b: 'Different examples', test: 'Repeat with fixed examples.' },
+}
+const three = {
+  ...project,
+  comparisons: [item, other],
+  syntheses: [synthesis],
+  papers: [...project.papers, { hash: 'c', name: 'c.pdf', pages: ['third excerpt'] }],
+  notes: [
+    ...project.notes,
+    { id: 'c', body: 'private note', pin: { hash: 'c', page: 1, quote: 'third excerpt' } },
+  ],
+}
+
+test('synthesis counts distinct documents, retains disagreements and flags simultaneous changes', () => {
+  const state = synthesisCheck(three, synthesis)
+  assert.equal(state.count, 3)
+  assert(state.ready && state.canShare)
+  const report = synthesisBrief(three).join('')
+  assert.match(report, /Several conditions change/)
+  assert.match(report, /Direct conflict · A Challenges/)
+  assert.match(report, /c.pdf · p. 1/)
+  assert.doesNotMatch(report, /private/)
+  const repeated = { ...three, comparisons: [item, { ...item, id: 'two' }] }
+  assert.equal(synthesisCheck(repeated, synthesis).count, 2)
+  assert.deepEqual(synthesisBrief(repeated), [])
+  assert.deepEqual(
+    synthesisBrief({ ...three, comparisons: [item, { ...other, target: 'decision/decision' }] }),
+    [],
+  )
+})
+
+test('flag repeated pins with inconsistent results and explain mixed ratings without picking a winner', () => {
+  const mixed = {
+    ...synthesis,
+    evidence: [synthesis.evidence[0], { id: 'two', a: 'Supports', b: 'Unclear' }],
+  }
+  const changed = { ...other, sources: [other.sources[0], pair({ Result: '55' })[1]] }
+  const report = synthesisCheck({ ...three, comparisons: [item, changed] }, mixed).checks.join(' ')
+  assert.match(report, /same pin.*Result/)
+  assert.match(report, /A has both supporting and challenging/)
+  assert.match(report, /B has no supporting/)
+  const equal = { ...mixed, evidence: mixed.evidence.map((e) => ({ ...e, b: e.a })) }
+  assert.match(synthesisCheck(three, equal).checks.join(' '), /do not distinguish/)
+})
+
+test('changing or withholding any source excludes the synthesis until reassessed', () => {
+  for (const revised of [
+    { ...three, comparisons: [item, { ...other, share: false }] },
+    { ...three, comparisons: [item, other, { ...other, id: 'new', previous: 'two' }] },
+    { ...three, plans: [{ date: 'v2' }, ...project.plans] },
+    { ...three, papers: project.papers },
+    { ...three, syntheses: [{ ...synthesis, share: false }] },
+    {
+      ...three,
+      syntheses: [{ ...synthesis, id: 'revision', previous: 'first', share: false }, synthesis],
+    },
+  ]) {
+    assert.deepEqual(synthesisBrief(revised), [])
+    assert.equal(activeSyntheses(revised).length, 1)
+  }
+})
+
+test('require distinct explanations and a discriminating check, keep unresolved evidence unclear', () => {
+  for (const change of [{ b: ' extra   samples ' }, { test: ' ' }]) {
+    assert(
+      !synthesisCheck(three, { ...synthesis, alternatives: { ...synthesis.alternatives, ...change } })
+        .ready,
+    )
+  }
+  const incomplete = { ...three, comparisons: [item, { ...other, interpretation: 'Unresolved' }] }
+  assert(!synthesisCheck(incomplete, synthesis).ready)
+  const neutral = synthesis.evidence.map((e) => ({ ...e, a: 'Unclear', b: 'Unclear' }))
+  assert(synthesisCheck(incomplete, { ...synthesis, evidence: neutral }).ready)
+  assert(synthesisCheck(incomplete, { ...synthesis, evidence: neutral, alternatives: undefined }).ready)
+})
 
 test('separate missing labels, incompatible measures, study conditions and researcher judgments', () => {
   assert.equal(inspect(pair()).suggestion, 'Unresolved')

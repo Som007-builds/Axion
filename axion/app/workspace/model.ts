@@ -1,5 +1,15 @@
 import { currentTask, type Roadmap } from './planning'
-import { activeComparisons, comparisonBrief, pairAvailable, targets, type Comparison } from './evidence'
+import {
+  activeComparisons,
+  comparisonBrief,
+  pairAvailable,
+  targets,
+  type Comparison,
+  activeSyntheses,
+  synthesisBrief,
+  synthesisCheck,
+  type Synthesis,
+} from './evidence'
 
 export type View = 'Overview' | 'Papers' | 'Notes' | 'Canvas' | 'Decisions'
 export type Plan = {
@@ -54,6 +64,7 @@ export type Project = {
   searches?: LiteratureSearch[]
   screening?: Screening[]
   comparisons?: Comparison[]
+  syntheses?: Synthesis[]
 }
 
 export const now = () => new Date().toISOString()
@@ -141,6 +152,17 @@ export function nextSteps(p: Project, short: boolean): Step[] {
   }
   const links = targets(p).filter((t) => t.current)
   const comparisons = activeComparisons(p).filter((c) => links.some((t) => t.key === c.target))
+  const outdated = activeSyntheses(p).find((s) => synthesisCheck(p, s).stale)
+  if (outdated)
+    steps.push({
+      title: 'Recheck your synthesis',
+      why:
+        'The evidence or question changed for “' +
+        outdated.theme +
+        '”. Revisit it in Canvas → Synthesis before sharing.',
+      view: 'Canvas',
+      action: 'Open canvas',
+    })
   if (
     pairAvailable(p) &&
     (!comparisons.length || comparisons.some((c) => c.interpretation === 'Unresolved'))
@@ -285,6 +307,7 @@ export function brief(p: Project) {
     '# ' + p.topic,
     plan.question,
     'Next task — ' + (p.taskDone ? 'Completed · ' : '') + plan.task,
+    ...synthesisBrief(p),
     ...comparisonBrief(p),
     ...decisionHeads(p).map((d) =>
       [

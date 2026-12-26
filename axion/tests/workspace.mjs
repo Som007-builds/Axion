@@ -106,7 +106,12 @@ try {
   // Browser-generated, offline two-page PDFs with known text. No private papers required.
   const generator = await ctx.newPage()
   const pdf = async (text) => {
-    await generator.setContent('<p style="page-break-after:always">Opening page</p><p>' + text + '</p>')
+    const detail = text.startsWith('First')
+      ? '82% accuracy at one sample'
+      : '89% accuracy at forty samples'
+    await generator.setContent(
+      '<p style="page-break-after:always">Opening page</p><p>' + text + ' · ' + detail + '</p>',
+    )
     return { name: text + '.pdf', mimeType: 'application/pdf', buffer: await generator.pdf() }
   }
   const first = await pdf('First comparison')
@@ -178,6 +183,7 @@ try {
   assert.equal(project.notes[0].body, 'Private note content')
   assert.equal(project.papers.length, 2)
   assert.equal(project.papers[0].pages, undefined)
+  await click('Close preview')
   await page
     .getByText('First comparison.pdf · p. 2', { exact: true })
     .filter({ visible: true })
@@ -185,6 +191,78 @@ try {
     .click()
   await page.locator('canvas').waitFor()
   assert.equal(await field('Page').inputValue(), '2')
+  await click('Canvas')
+  assert.equal(await button('Compare pins').count(), 0)
+  await click('Open papers')
+  await field('Search papers').fill('Second comparison')
+  await page.getByRole('button', { name: /Second comparison.pdf · p. 2/ }).click()
+  await page.locator('canvas').waitFor()
+  await text.focus()
+  await text.press('Control+a')
+  await click('Pin passage')
+  await button('Saved · Open notes').waitFor()
+  await click('Canvas')
+  await click('Compare pins')
+  const interpretation = page.getByRole('combobox', { name: 'My interpretation' })
+  assert.equal(await interpretation.inputValue(), 'Unresolved')
+  assert(await interpretation.getByText('Direct conflict').isDisabled())
+  await page.getByText('Use a percentage from the passage').first().click()
+  await page.getByRole('button', { name: /Use 89%/ }).click()
+  assert.equal(await field('Result A').inputValue(), '89')
+  assert.equal(await field('Unit A').inputValue(), '%')
+  for (const [key, value] of Object.entries({
+    Method: 'Example',
+    Dataset: 'D',
+    Split: 'test',
+    Metric: 'accuracy',
+    Unit: '%',
+    Budget: '1 sample',
+  })) {
+    for (const side of ['A', 'B']) await field(key + ' ' + side).fill(value)
+  }
+  await field('Result B').fill('82')
+  const explanation = page.getByRole('textbox', { name: /What can you conclude/ })
+  const share = page.getByRole('checkbox', { name: /Include this comparison/ })
+  await interpretation.selectOption('Direct conflict')
+  await explanation.fill('Mistaken same-budget reading.')
+  await share.check()
+  await click('Save comparison')
+  await button('Edit comparison').waitFor()
+  await click('List')
+  await click('Edit comparison')
+  await field('Budget A').fill('40 samples')
+  assert.equal(await interpretation.inputValue(), 'Unresolved')
+  assert(await interpretation.getByText('Direct conflict').isDisabled())
+  assert(!(await share.isChecked()))
+  await interpretation.selectOption('Different conditions')
+  await explanation.fill('Different budgets explain why we need a matched test.')
+  await page.getByRole('combobox', { name: /Related private note/ }).selectOption({ index: 1 })
+  await share.check()
+  await click('Save correction')
+  await page.getByRole('heading', { name: 'Different conditions' }).waitFor()
+  await click('Map')
+  await page.getByRole('heading', { name: 'Different conditions' }).waitFor()
+  await page.reload()
+  await click('Canvas')
+  await page.getByRole('heading', { name: 'Different conditions' }).waitFor()
+  await page.setViewportSize({ width: 320, height: 780 })
+  await checkWidth()
+  await page.getByText('Compare entries and revisions (1)').click()
+  await page.getByText('Mistaken same-budget reading.').waitFor()
+  await checkWidth()
+  await click('Edit comparison')
+  await checkWidth()
+  await click('Discard changes')
+  await click('Go to decisions and brief')
+  await click('Preview brief')
+  const corrected = page.waitForEvent('download')
+  await click('Download brief')
+  const result = await readFile(await (await corrected).path(), 'utf8')
+  assert.match(result, /Different conditions/)
+  assert.match(result, /40 samples/)
+  assert.match(result, /Second comparison.pdf · p. 2/)
+  assert.doesNotMatch(result, /Mistaken same-budget reading|Private observation|Private note content/)
+  await page.setViewportSize({ width: 1300, height: 820 })
   const other = await browser.newPage()
   await other.goto(url.href)
   await other.getByRole('button', { name: 'Explore questions' }).waitFor()

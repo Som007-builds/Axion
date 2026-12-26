@@ -11,6 +11,7 @@ import {
   FolderOpen,
   History,
   Lightbulb,
+  Waypoints,
   NotebookPen,
   Plus,
   Trash2,
@@ -21,6 +22,7 @@ import { commit, projects, type Upload } from './storage'
 import { Papers, type Location } from './papers'
 import { Decisions, Notes } from './records'
 import { Companion } from './companion'
+import { ResearchCanvas } from './canvas'
 import { Planner, Milestones } from './planner'
 import { changeProgress } from './planning'
 import { exportRecord } from './download'
@@ -30,7 +32,13 @@ export type Editor = {
   p: Project
   save: (changes: Partial<Project>, files?: Upload[]) => Promise<boolean>
 }
-const tabs = { Overview: Compass, Papers: BookOpen, Notes: NotebookPen, Decisions: History }
+const tabs = {
+  Overview: Compass,
+  Papers: BookOpen,
+  Notes: NotebookPen,
+  Canvas: Waypoints,
+  Decisions: History,
+}
 const lastProject = 'axion-project-v1'
 
 export default function Workspace() {
@@ -160,6 +168,14 @@ export default function Workspace() {
             )}
             <div hidden={view !== 'Notes'}>
               <Notes {...editor} open={(loc) => go('Papers', loc)} decide={() => go('Decisions')} />
+            </div>
+            <div hidden={view !== 'Canvas'}>
+              <ResearchCanvas
+                {...editor}
+                busy={busy}
+                open={(loc) => go('Papers', loc)}
+                decide={() => go('Decisions')}
+              />
             </div>
             <div hidden={view !== 'Decisions'}>
               <Decisions {...editor} open={(loc) => go('Papers', loc)} />

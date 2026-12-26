@@ -1,6 +1,7 @@
 import { currentTask, type Roadmap } from './planning'
+import { activeComparisons, comparisonBrief, pairAvailable, targets, type Comparison } from './evidence'
 
-export type View = 'Overview' | 'Papers' | 'Notes' | 'Decisions'
+export type View = 'Overview' | 'Papers' | 'Notes' | 'Canvas' | 'Decisions'
 export type Plan = {
   question: string
   constraint: string
@@ -52,6 +53,7 @@ export type Project = {
   taskDone: boolean
   searches?: LiteratureSearch[]
   screening?: Screening[]
+  comparisons?: Comparison[]
 }
 
 export const now = () => new Date().toISOString()
@@ -135,6 +137,21 @@ export function nextSteps(p: Project, short: boolean): Step[] {
       why: 'You checked off every task. Verify which claims still need evidence before sharing the brief.',
       view: 'Decisions',
       action: 'Review decisions',
+    })
+  }
+  const links = targets(p).filter((t) => t.current)
+  const comparisons = activeComparisons(p).filter((c) => links.some((t) => t.key === c.target))
+  if (
+    pairAvailable(p) &&
+    (!comparisons.length || comparisons.some((c) => c.interpretation === 'Unresolved'))
+  ) {
+    steps.push({
+      title: comparisons.length
+        ? 'Revisit an unresolved comparison'
+        : 'Check whether your two papers are comparable',
+      why: 'Compare the metric, units and study conditions before drawing a conclusion from the results.',
+      view: 'Canvas',
+      action: 'Open canvas',
     })
   }
   if (decision && latest && latest.date > decision.date && !decision.sources.includes(latest.id)) {
@@ -268,6 +285,7 @@ export function brief(p: Project) {
     '# ' + p.topic,
     plan.question,
     'Next task — ' + (p.taskDone ? 'Completed · ' : '') + plan.task,
+    ...comparisonBrief(p),
     ...decisionHeads(p).map((d) =>
       [
         '## ' + d.outcome + ' · ' + d.date.slice(0, 10),

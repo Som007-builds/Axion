@@ -220,7 +220,10 @@ export function Decisions({ p, save, open }: Editor & Open) {
       {preview && (
         <section className={s.guidance}>
           <h2>Supervisor brief</h2>
-          <p>Includes current decisions and linked source excerpts. Check the wording before sharing.</p>
+          <p>
+            Includes current decisions, linked sources and comparisons you marked for sharing. Check the
+            wording before sharing.
+          </p>
           <pre>{report}</pre>
           <button className={s.primary} onClick={download}>
             <Download size={16} /> Download brief

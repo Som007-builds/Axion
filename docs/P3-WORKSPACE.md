@@ -38,6 +38,12 @@ From **Explore questions** or a project's **Overview**, choose **Guide me throug
 - **Read and learn.** Open **Research companion → Explain a concept** to search 18 local explanations with examples. Matching PDF pages are separate from the definitions. You can also select a short term in a PDF's extracted text. Unknown terms stay unresolved.
 - **Search.** In **Find papers**, choose individual terms from the plan to add to the search box. Only **Search Crossref** sends a request. Avoid unpublished or personal terms.
 
+### P5 · Compare evidence
+
+In **Papers**, pin a passage or page from each of two different PDFs. Choose **Canvas → Compare pins** and link the pair to a question, decision or draft. Check both source pages. Select a quoted percentage if it describes the result, then enter the study conditions. Leave unknowns blank. A difference in scores alone cannot establish a conflict.
+
+Save your interpretation and reason. **Map** and **List** show the same comparisons. Edit either view to correct the record and expand the revisions to see earlier readings. Sharing is opt-in. Preview the supervisor brief before downloading it. Draft comparisons, private notes and comparisons linked to superseded questions or decisions stay out.
+
 ### Repeatable checks
 
 With the app running, use a second PowerShell window in `axion` to run `pnpm.cmd test:workspace http://127.0.0.1:3187`. This requires Edge. The test uses disposable browser contexts and browser-generated PDFs. It bypasses native dialogs and checks browser saves, source pins, revisions, downloads, storage isolation and deletion. Browser profile isolation does not establish the hosted account guarantees below.
@@ -52,9 +58,10 @@ Extend the existing Axion web app at `/workspace`. Leave the graph prototype at 
 | Overview | Resume the last decision or follow one suggestion. | Change the plan, get a shorter task, inspect evidence or record a decision. |
 | Papers | Add multiple PDFs and search their text. | Inspect the original page. Pin an excerpt or flag a whole table for human review. |
 | Notes | Write an observation or reopen a source. | Link the note to a decision. Private notes stay out of the supervisor brief. |
+| Canvas | Compare two pinned findings and explain what they mean. | Reopen the PDFs, revise an interpretation or include it in the brief. |
 | Decisions | Compare wording, rationale and evidence across revisions. | Revisit a decision with new evidence or export a brief. |
 
-On narrow screens stack reading and annotation in that order. Keep the project switcher and the same four destinations. Restore context from the saved project. Avoid a blocking tour.
+On narrow screens stack reading and annotation in that order. Keep the project switcher and the same five destinations. Restore context from the saved project. Avoid a blocking tour.
 
 ## Data and trust
 
